@@ -7,6 +7,8 @@ Turkish documentation: [docs/README.tr.md](docs/README.tr.md)
 [![CI](https://github.com/covetedx/bondmux/actions/workflows/ci.yml/badge.svg)](https://github.com/covetedx/bondmux/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
+![BondMux Web UI](docs/screenshot.png)
+
 ## How it works
 
 ```text

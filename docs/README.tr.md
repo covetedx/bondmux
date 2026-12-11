@@ -4,6 +4,8 @@ Go standart kütüphanesiyle yazılmış, sürücü gerektirmeyen TCP hat birle�
 
 English documentation: [../README.md](../README.md)
 
+![BondMux Web UI](screenshot.png)
+
 ## Nasıl çalışır?
 
 - Her ağ kartına ayrı TLS 1.3 tünelleri açar ve veriyi 64 KB parçalar halinde hatlara dağıtır.
