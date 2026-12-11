@@ -1,0 +1,10 @@
+{
+  "server": "YOUR_SERVER_IP:10550",
+  "token": "REPLACE_WITH_SERVER_TOKEN",
+  "pin_sha256": "REPLACE_WITH_SERVER_PIN_SHA256",
+  "auto_legs": true,
+  "pipes_per_leg": 4,
+  "socks5_listen": "127.0.0.1:10880",
+  "http_listen": "127.0.0.1:10881",
+  "stats_listen": "127.0.0.1:10882"
+}

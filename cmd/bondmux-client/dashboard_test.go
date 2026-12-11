@@ -1,0 +1,287 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/covetedx/bondmux/internal/config"
+	"github.com/covetedx/bondmux/internal/netif"
+)
+
+func TestDashboardRoutesAndStandby(t *testing.T) {
+	mgr := NewClientManager(filepath.Join(t.TempDir(), "client.json"), func() ([]netif.InterfaceInfo, error) {
+		return []netif.InterfaceInfo{
+			{Name: "Wi-Fi", IPv4: "192.168.1.5", Kind: "Wi-Fi", Up: true, AutoEligible: true},
+		}, nil
+	})
+	defer mgr.Shutdown()
+
+	h := NewDashboardHandler(mgr, func() ([]netif.InterfaceInfo, error) {
+		return []netif.InterfaceInfo{
+			{Name: "Wi-Fi", IPv4: "192.168.1.5", Kind: "Wi-Fi", Up: true, AutoEligible: true},
+			{Name: "USB0", IPv4: "192.168.42.10", Kind: "USB Mobile", Up: true, AutoEligible: true},
+		}, nil
+	})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:10882/", nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "BondMux") {
+		t.Fatalf("GET / failed: code=%d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:10882/stats", nil))
+	if rec.Code != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(rec.Body.String()), "[") {
+		t.Fatalf("GET /stats invalid: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:10882/api/status", nil))
+	var st StatusSnapshot
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil || st.State != "standby" {
+		t.Fatalf("GET /api/status unexpected: err=%v st=%+v", err, st)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:10882/api/interfaces", nil))
+	var ifaces []netif.InterfaceInfo
+	if err := json.Unmarshal(rec.Body.Bytes(), &ifaces); err != nil || len(ifaces) != 2 {
+		t.Fatalf("GET /api/interfaces unexpected: err=%v len=%d", err, len(ifaces))
+	}
+}
+
+func TestDashboardOriginAndHostProtection(t *testing.T) {
+	mgr := NewClientManager(filepath.Join(t.TempDir(), "client.json"), nil)
+	defer mgr.Shutdown()
+	h := NewDashboardHandler(mgr, nil)
+
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/disconnect", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-origin POST, got %d", rec.Code)
+	}
+
+	req2 := httptest.NewRequest(http.MethodPost, "http://evil.example:10882/api/sysproxy", bytes.NewBufferString(`{"enabled":true}`))
+	req2.Host = "evil.example:10882"
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-localhost Host header on POST, got %d", rec2.Code)
+	}
+
+	for _, path := range []string{"/", "/stats", "/api/status", "/api/interfaces"} {
+		greq := httptest.NewRequest(http.MethodGet, "http://evil.example:10882"+path, nil)
+		greq.Host = "evil.example:10882"
+		grec := httptest.NewRecorder()
+		h.ServeHTTP(grec, greq)
+		if grec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for DNS-rebound GET %s, got %d", path, grec.Code)
+		}
+	}
+
+	req3 := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/disconnect", nil)
+	req3.Host = "127.0.0.1:10882"
+	req3.Header.Set("Origin", "http://localhost:3000")
+	rec3 := httptest.NewRecorder()
+	h.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-port localhost Origin on POST, got %d", rec3.Code)
+	}
+}
+
+func TestDashboardLegsWithCommasStatsAndSaveWarning(t *testing.T) {
+	srvAddr, token, pin, stopSrv := startInProcessBondServer(t)
+	defer stopSrv()
+
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "client.json")
+	mgr := NewClientManager(cfgPath, nil)
+	mgr.SetProxyAddrs("127.0.0.1:11880", "127.0.0.1:11881")
+	mgr.SetStatsAddr("127.0.0.1:11882")
+	defer mgr.Shutdown()
+	h := NewDashboardHandler(mgr, nil)
+
+	body, _ := json.Marshal(map[string]any{
+		"uri":           config.FormatURI(srvAddr, token, pin),
+		"auto_legs":     false,
+		"legs":          []string{"USB, Ethernet Adapter"},
+		"pipes_per_leg": 2,
+		"save":          true,
+	})
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:11882/api/connect", bytes.NewReader(body))
+	req.Host = "127.0.0.1:11882"
+	req.Header.Set("Origin", "http://127.0.0.1:11882")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("connect failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	loaded, err := config.LoadClient(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadClient: %v", err)
+	}
+	if len(loaded.Legs) != 1 || loaded.Legs[0].Interface != "USB, Ethernet Adapter" {
+		t.Fatalf("comma in adapter name was split: %+v", loaded.Legs)
+	}
+	if loaded.StatsListen != "127.0.0.1:11882" {
+		t.Fatalf("custom StatsListen was lost on save: got %q", loaded.StatsListen)
+	}
+
+	disc := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:11882/api/disconnect", nil)
+	disc.Host = "127.0.0.1:11882"
+	disc.Header.Set("Origin", "http://127.0.0.1:11882")
+	h.ServeHTTP(httptest.NewRecorder(), disc)
+
+	reconn := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:11882/api/connect", bytes.NewBufferString(`{"auto_legs":true,"pipes_per_leg":2}`))
+	reconn.Host = "127.0.0.1:11882"
+	reconn.Header.Set("Origin", "http://127.0.0.1:11882")
+	reconnRec := httptest.NewRecorder()
+	h.ServeHTTP(reconnRec, reconn)
+	if reconnRec.Code != http.StatusOK {
+		t.Fatalf("expected reconnect using existing server config to succeed, got %d %s", reconnRec.Code, reconnRec.Body.String())
+	}
+}
+
+func TestDashboardHTMLNoInnerHTMLXSS(t *testing.T) {
+	html := string(dashboardHTML)
+	if strings.Contains(html, "st.last_error") && strings.Contains(html, "innerHTML") {
+		if strings.Contains(html, "l.leg_name") && strings.Contains(html, "card.innerHTML") {
+			t.Fatalf("dashboard HTML uses unsafe innerHTML with leg_name/last_error")
+		}
+	}
+	if strings.Contains(html, "card.innerHTML") || strings.Contains(html, `legsWrap.innerHTML = currentState`) {
+		t.Fatalf("dashboard HTML must use DOM textContent instead of innerHTML for dynamic fields")
+	}
+	if !strings.Contains(html, "manualSelection") || !strings.Contains(html, "await navigator.clipboard.writeText") {
+		t.Fatalf("dashboard HTML should preserve manual NIC selections on refresh and await clipboard write")
+	}
+}
+
+func TestDashboardBrowserURLNormalization(t *testing.T) {
+	cases := map[string]string{
+		"127.0.0.1:10882": "http://127.0.0.1:10882/",
+		"0.0.0.0:10882":   "http://127.0.0.1:10882/",
+		"[::]:10882":      "http://127.0.0.1:10882/",
+		":10882":          "http://127.0.0.1:10882/",
+		"localhost:9090":  "http://localhost:9090/",
+	}
+	for in, want := range cases {
+		if got := dashboardBrowserURL(in); got != want {
+			t.Errorf("dashboardBrowserURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDashboardReconnectWithPrefilledServerAndManualZeroLegs(t *testing.T) {
+	srvAddr, token, pin, stopSrv := startInProcessBondServer(t)
+	defer stopSrv()
+
+	cfgPath := filepath.Join(t.TempDir(), "client.json")
+	mgr := NewClientManager(cfgPath, nil)
+	defer mgr.Shutdown()
+	h := NewDashboardHandler(mgr, nil)
+
+	initBody, _ := json.Marshal(map[string]any{
+		"uri":           config.FormatURI(srvAddr, token, pin),
+		"auto_legs":     true,
+		"pipes_per_leg": 2,
+	})
+	req1 := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/connect", bytes.NewReader(initBody))
+	req1.Host = "127.0.0.1:10882"
+	req1.Header.Set("Origin", "http://127.0.0.1:10882")
+	rec1 := httptest.NewRecorder()
+	h.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("initial connect failed: %d %s", rec1.Code, rec1.Body.String())
+	}
+
+	disc := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/disconnect", nil)
+	disc.Host = "127.0.0.1:10882"
+	disc.Header.Set("Origin", "http://127.0.0.1:10882")
+	h.ServeHTTP(httptest.NewRecorder(), disc)
+
+	reconnBody, _ := json.Marshal(map[string]any{
+		"uri":           "",
+		"server":        srvAddr,
+		"token":         "",
+		"pin_sha256":    "",
+		"auto_legs":     true,
+		"pipes_per_leg": 4,
+	})
+	reconnReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/connect", bytes.NewReader(reconnBody))
+	reconnReq.Host = "127.0.0.1:10882"
+	reconnReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	reconnRec := httptest.NewRecorder()
+	h.ServeHTTP(reconnRec, reconnReq)
+	if reconnRec.Code != http.StatusOK {
+		t.Fatalf("Reconnect with pre-filled server field failed: %d %s", reconnRec.Code, reconnRec.Body.String())
+	}
+
+	zeroLegsBody := bytes.NewBufferString(`{"auto_legs":false,"legs":[],"pipes_per_leg":2}`)
+	zeroReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/connect", zeroLegsBody)
+	zeroReq.Host = "127.0.0.1:10882"
+	zeroReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	zeroRec := httptest.NewRecorder()
+	h.ServeHTTP(zeroRec, zeroReq)
+	if zeroRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when auto_legs=false and 0 legs selected, got %d %s", zeroRec.Code, zeroRec.Body.String())
+	}
+}
+
+func TestDashboardConnectAndDisconnectFlow(t *testing.T) {
+	srvAddr, token, pin, stopSrv := startInProcessBondServer(t)
+	defer stopSrv()
+
+	cfgPath := filepath.Join(t.TempDir(), "client.json")
+	mgr := NewClientManager(cfgPath, func() ([]netif.InterfaceInfo, error) {
+		return []netif.InterfaceInfo{
+			{Name: "LoopA", IPv4: "", Kind: "Ethernet", Up: true, AutoEligible: true},
+		}, nil
+	})
+	defer mgr.Shutdown()
+	h := NewDashboardHandler(mgr, nil)
+
+	badReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/connect", bytes.NewBufferString(`{"uri":"http://not-bondmux"}`))
+	badReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	badRec := httptest.NewRecorder()
+	h.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid URI, got %d (%s)", badRec.Code, badRec.Body.String())
+	}
+
+	uri := config.FormatURI(srvAddr, token, pin)
+	body, _ := json.Marshal(map[string]any{
+		"uri":           uri,
+		"auto_legs":     true,
+		"pipes_per_leg": 2,
+		"save":          true,
+	})
+	okReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/connect", bytes.NewReader(body))
+	okReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	okRec := httptest.NewRecorder()
+	h.ServeHTTP(okRec, okReq)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid /api/connect, got %d (%s)", okRec.Code, okRec.Body.String())
+	}
+
+	if loaded, err := config.LoadClient(cfgPath); err != nil || loaded.Server != srvAddr {
+		t.Fatalf("expected saved client.json, got err=%v loaded=%+v", err, loaded)
+	}
+
+	discReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/disconnect", nil)
+	discReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	discRec := httptest.NewRecorder()
+	h.ServeHTTP(discRec, discReq)
+	if discRec.Code != http.StatusOK || mgr.Status().State != "standby" {
+		t.Fatalf("expected standby after disconnect, code=%d state=%s", discRec.Code, mgr.Status().State)
+	}
+}

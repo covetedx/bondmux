@@ -1,0 +1,12 @@
+services:
+  bondmux:
+    build: .
+    container_name: bondmux-server
+    restart: unless-stopped
+    ports:
+      - "10550:10550/tcp"
+    volumes:
+      - bondmux_data:/data
+
+volumes:
+  bondmux_data:

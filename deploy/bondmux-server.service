@@ -1,0 +1,24 @@
+[Unit]
+Description=BondMux Multi-Path Stream Bonding Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bondmux
+Group=bondmux
+WorkingDirectory=/etc/bondmux
+ExecStart=/usr/local/bin/bondmux-server -config /etc/bondmux/server.json -listen 0.0.0.0:10550
+Restart=on-failure
+RestartSec=3s
+LimitNOFILE=65536
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/etc/bondmux
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

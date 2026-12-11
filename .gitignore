@@ -1,0 +1,17 @@
+*.exe
+/bondmux-client
+/bondmux-server
+/dist/
+/build/
+client.json
+server.json
+panel-settings.json
+xray-legs.json
+*.key
+*.pem
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

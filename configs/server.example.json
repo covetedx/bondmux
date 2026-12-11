@@ -1,0 +1,8 @@
+{
+  "listen": "0.0.0.0:10550",
+  "status_listen": "127.0.0.1:10551",
+  "token": "AUTO_GENERATED_ON_FIRST_RUN",
+  "cert_pem": "AUTO_GENERATED_ON_FIRST_RUN",
+  "key_pem": "AUTO_GENERATED_ON_FIRST_RUN",
+  "pin_sha256": "AUTO_GENERATED_ON_FIRST_RUN"
+}

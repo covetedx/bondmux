@@ -1,0 +1,89 @@
+package main
+
+import (
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/covetedx/bondmux/internal/config"
+	"github.com/covetedx/bondmux/internal/netif"
+)
+
+func TestAutoHotPlugSupervisor(t *testing.T) {
+	srvAddr, token, pin, stopSrv := startInProcessBondServer(t)
+	defer stopSrv()
+
+	var mu sync.Mutex
+
+	discovered := []netif.InterfaceInfo{
+		{Name: "Wi-Fi", IPv4: "", Kind: "Wi-Fi", Up: true, AutoEligible: true},
+	}
+
+	discoverFn := func() ([]netif.InterfaceInfo, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		cp := make([]netif.InterfaceInfo, len(discovered))
+		copy(cp, discovered)
+		return cp, nil
+	}
+
+	mgr := NewClientManager("", discoverFn)
+	mgr.hotPlugInterval = 80 * time.Millisecond
+	defer mgr.Shutdown()
+
+	cfg := &config.ClientConfig{
+		Server:      srvAddr,
+		Token:       token,
+		PinSHA256:   pin,
+		AutoLegs:    true,
+		PipesPerLeg: 2,
+	}
+	if err := mgr.Connect(cfg); err != nil {
+		t.Fatalf("Connect auto: %v", err)
+	}
+
+	waitForPipes := func(want int) bool {
+		dl := time.Now().Add(2 * time.Second)
+		for time.Now().Before(dl) {
+			if mgr.Status().TotalPipes == want {
+				return true
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		return false
+	}
+
+	if !waitForPipes(2) {
+		t.Fatalf("expected 2 pipes from initial Wi-Fi leg, got %+v", mgr.Status())
+	}
+
+	mu.Lock()
+	discovered = append(discovered, netif.InterfaceInfo{Name: "USB0", IPv4: "", Kind: "USB Mobile", Up: true, AutoEligible: true})
+	mu.Unlock()
+
+	if !waitForPipes(4) {
+		t.Fatalf("expected 4 pipes after USB0 hot-plug, got %+v", mgr.Status())
+	}
+
+	mu.Lock()
+	discovered = discovered[:1]
+	mu.Unlock()
+
+	if !waitForPipes(2) {
+		t.Fatalf("expected 2 pipes after USB0 unplug, got %+v", mgr.Status())
+	}
+
+	mgr.Disconnect()
+	missingCfg := &config.ClientConfig{
+		Server:    srvAddr,
+		Token:     token,
+		PinSHA256: pin,
+		Legs:      []config.LegConfig{{Name: "MissingUSB", Interface: "NoSuchInterface99", Pipes: 1}},
+	}
+	if err := mgr.Connect(missingCfg); err != nil {
+		t.Fatalf("Connect with temporarily absent named interface must not fail fast: %v", err)
+	}
+	if mgr.Status().State != "connecting" {
+		t.Fatalf("expected state=connecting while waiting for absent interface, got %q", mgr.Status().State)
+	}
+}

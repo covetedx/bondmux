@@ -1,0 +1,13 @@
+.git
+.github
+dist
+build
+*.exe
+bondmux-client
+bondmux-server
+client.json
+server.json
+*.pem
+*.key
+.env
+.env.*

@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BondMux</title>
+<style>
+  :root {
+    --bg: #0b111b;
+    --surface: #121a28;
+    --surface-2: #182334;
+    --border: #243247;
+    --text: #e6edf7;
+    --muted: #8fa3bf;
+    --accent: #38bdf8;
+    --accent-strong: #0ea5e9;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: radial-gradient(circle at top right, #132238 0%, var(--bg) 52%);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 18px 40px; }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 14px; margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: linear-gradient(135deg, #0ea5e9, #22c55e);
+    display: grid; place-items: center; font-weight: 800; color: #06131f; font-size: 18px;
+  }
+  .brand h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+  .brand small { color: var(--muted); font-size: 12px; display: block; }
+  .header-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 13px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .pill.connected .dot { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .pill.connecting .dot { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+  .grid { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: rgba(18, 26, 40, 0.92);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  }
+  .card h2 { margin: 0 0 14px; font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: 0.01em; }
+  label.field { display: block; margin-bottom: 12px; }
+  label.field span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+  input[type="text"], input[type="password"], select {
+    width: 100%; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--border); background: #0d1522; color: var(--text);
+    font-size: 13.5px; outline: none; transition: border-color .15s;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  details.manual { margin: 8px 0 14px; }
+  details.manual summary {
+    cursor: pointer; color: var(--muted); font-size: 12.5px; user-select: none; margin-bottom: 8px;
+  }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 12px; border-radius: 10px; background: var(--surface-2);
+    border: 1px solid var(--border); margin-bottom: 12px;
+  }
+  .toggle-row strong { font-size: 13px; display: block; }
+  .toggle-row small { font-size: 11.5px; color: var(--muted); display: block; }
+  .switch { position: relative; width: 44px; height: 24px; flex: 0 0 auto; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; cursor: pointer; border-radius: 999px;
+    background: #334155; transition: .2s;
+  }
+  .slider:before {
+    content: ""; position: absolute; height: 18px; width: 18px; left: 3px; top: 3px;
+    border-radius: 50%; background: #fff; transition: .2s;
+  }
+  .switch input:checked + .slider { background: var(--green); }
+  .switch input:checked + .slider:before { transform: translateX(20px); }
+  .nic-head { display: flex; align-items: center; justify-content: space-between; margin: 10px 0 6px; }
+  .nic-head span { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .btn-link {
+    background: none; border: none; color: var(--accent); cursor: pointer; font-size: 12px; padding: 2px 4px;
+  }
+  .nic-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; max-height: 175px; overflow-y: auto; }
+  .nic-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; border-radius: 9px; background: #0e1624; border: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .nic-item label { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1; }
+  .badge {
+    font-size: 11px; padding: 2px 7px; border-radius: 6px;
+    background: #1e293b; color: var(--accent); font-weight: 600;
+  }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; margin-bottom: 14px; }
+  .check-inline { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding-bottom: 10px; cursor: pointer; }
+  .btn {
+    width: 100%; padding: 12px 16px; border: none; border-radius: 11px;
+    font-size: 14px; font-weight: 700; cursor: pointer; transition: transform .08s, opacity .15s;
+  }
+  .btn:active { transform: scale(0.99); }
+  .btn-primary { background: linear-gradient(135deg, var(--accent), #22c55e); color: #05131f; }
+  .btn-danger { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+  .msg {
+    margin-top: 10px; padding: 9px 11px; border-radius: 9px; font-size: 12.5px; display: none;
+  }
+  .msg.err { display: block; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #fecaca; }
+  .msg.ok { display: block; background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.4); color: #bbf7d0; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  @media (max-width: 560px) { .kpis { grid-template-columns: 1fr; } }
+  .kpi {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+  }
+  .kpi small { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi .val { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .kpi .unit { font-size: 13px; color: var(--muted); font-weight: 600; margin-left: 4px; }
+  .val.down { color: var(--accent); }
+  .val.up { color: var(--green); }
+  .chart-box {
+    background: #0d1522; border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 12px 8px; margin-bottom: 16px;
+  }
+  .chart-legend { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  .chart-legend b.d { color: var(--accent); }
+  .chart-legend b.u { color: var(--green); }
+  svg.spark { width: 100%; height: 110px; display: block; }
+  .legs { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+  .leg-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px;
+  }
+  .leg-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .leg-top strong { font-size: 13.5px; }
+  .leg-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bar-bg { height: 7px; border-radius: 999px; background: #0b111b; overflow: hidden; margin: 7px 0; }
+  .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--green)); transition: width .35s; }
+  .proxy-bar {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  }
+  @media (max-width: 560px) { .proxy-bar { grid-template-columns: 1fr; } }
+  .proxy-pill {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: #0d1522; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
+    font-size: 12.5px;
+  }
+  .proxy-pill code { color: var(--text); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .copy-btn {
+    background: var(--surface-2); color: var(--accent); border: 1px solid var(--border);
+    border-radius: 7px; padding: 4px 9px; font-size: 11.5px; cursor: pointer; font-weight: 600;
+  }
+  .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 18px 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">SB</div>
+      <div>
+        <h1>BondMux <span id="ver" style="font-size:12px;color:var(--muted);font-weight:500;">v1.0</span></h1>
+        <small>Multi-WAN TCP Proxy</small>
+      </div>
+    </div>
+    <div class="header-right">
+      <div id="sysProxyWrap" class="pill" style="display:none;">
+        <span>System Proxy</span>
+        <label class="switch">
+          <input id="sysProxyToggle" type="checkbox">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div id="statePill" class="pill">
+        <span class="dot"></span>
+        <span id="stateText">Standby</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Connection</h2>
+      <label class="field">
+        <span>Server URI</span>
+        <input id="uriInput" type="text" placeholder="bondmux://token@host:10550?pin=..." autocomplete="off">
+      </label>
+
+      <details class="manual">
+        <summary>Manual server settings</summary>
+        <label class="field">
+          <span>Server (host:port)</span>
+          <input id="serverInput" type="text" placeholder="203.0.113.10:10550">
+        </label>
+        <label class="field">
+          <span>Token</span>
+          <input id="tokenInput" type="password" placeholder="Server token">
+        </label>
+        <label class="field">
+          <span>TLS Pin (SHA-256)</span>
+          <input id="pinInput" type="text" placeholder="pin_sha256">
+        </label>
+      </details>
+
+      <div class="toggle-row">
+        <div>
+          <strong>Auto-detect adapters</strong>
+          <small>Uses active Wi-Fi, USB tethering, and Ethernet interfaces</small>
+        </div>
+        <label class="switch">
+          <input id="autoToggle" type="checkbox" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="nic-head">
+        <span>Network interfaces</span>
+        <button id="refreshNics" class="btn-link" type="button">Refresh</button>
+      </div>
+      <div id="nicList" class="nic-list"><div class="empty">Scanning...</div></div>
+
+      <div class="row-2">
+        <label class="field" style="margin:0;">
+          <span>Pipes per interface</span>
+          <select id="pipesSelect">
+            <option value="2">2</option>
+            <option value="4" selected>4</option>
+            <option value="6">6</option>
+          </select>
+        </label>
+        <label class="check-inline">
+          <input id="saveCheck" type="checkbox" checked>
+          Save client.json
+        </label>
+      </div>
+
+      <button id="actionBtn" class="btn btn-primary" type="button">Connect</button>
+      <div id="feedback" class="msg"></div>
+    </section>
+
+    <section class="card">
+      <h2>Status</h2>
+      <div class="kpis">
+        <div class="kpi">
+          <small>Download</small>
+          <div class="val down"><span id="rxMbps">0.0</span><span class="unit">Mbps</span></div>
+        </div>
+        <div class="kpi">
+          <small>Upload</small>
+          <div class="val up"><span id="txMbps">0.0</span><span class="unit">Mbps</span></div>
+        </div>
+        <div class="kpi">
+          <small>Pipes</small>
+          <div class="val"><span id="pipesCount">0</span><span id="streamsSub" class="unit">0 streams</span></div>
+        </div>
+      </div>
+
+      <div class="chart-box">
+        <div class="chart-legend">
+          <span><b class="d">&#9632; Download</b> &nbsp; <b class="u">&#9632; Upload</b></span>
+          <span id="chartScale">Scale: 10 Mbps</span>
+        </div>
+        <svg class="spark" viewBox="0 0 600 110" preserveAspectRatio="none">
+          <polyline id="rxLine" fill="none" stroke="#38bdf8" stroke-width="2.4" points=""></polyline>
+          <polyline id="txLine" fill="none" stroke="#22c55e" stroke-width="2.2" points=""></polyline>
+        </svg>
+      </div>
+
+      <div id="legsWrap" class="legs">
+        <div class="empty">Not connected.</div>
+      </div>
+
+      <div class="proxy-bar">
+        <div class="proxy-pill">
+          <div><small style="color:var(--muted);display:block;">HTTP / HTTPS Proxy</small><code id="httpAddr">127.0.0.1:10881</code></div>
+          <button class="copy-btn" data-copy="httpAddr" type="button">Copy</button>
+        </div>
+        <div class="proxy-pill">
+          <div><small style="color:var(--muted);display:block;">SOCKS5 Proxy</small><code id="socksAddr">127.0.0.1:10880</code></div>
+          <button class="copy-btn" data-copy="socksAddr" type="button">Copy</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const historyLen = 60;
+const rxHist = new Array(historyLen).fill(0);
+const txHist = new Array(historyLen).fill(0);
+let currentState = "standby";
+let cachedNics = [];
+let manualSelection = null;
+let syncedInitialConfig = false;
+
+function showMsg(text, ok) {
+  const el = $("feedback");
+  if (!text) { el.className = "msg"; el.textContent = ""; return; }
+  el.className = "msg " + (ok ? "ok" : "err");
+  el.textContent = text;
+}
+
+function setEmptyMessage(container, text) {
+  container.textContent = "";
+  const div = document.createElement("div");
+  div.className = "empty";
+  div.textContent = text;
+  container.appendChild(div);
+}
+
+function fmtMB(bytes) {
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+function renderNics() {
+  const autoOn = $("autoToggle").checked;
+  const wrap = $("nicList");
+  if (!cachedNics.length) {
+    setEmptyMessage(wrap, "No active network adapters found.");
+    return;
+  }
+  wrap.textContent = "";
+  cachedNics.forEach(n => {
+    const row = document.createElement("div");
+    row.className = "nic-item";
+    const lbl = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.className = "nic-cb";
+    cb.value = n.name;
+    cb.checked = manualSelection !== null ? manualSelection.has(n.name) : !!n.auto_eligible;
+    cb.disabled = autoOn;
+    cb.addEventListener("change", () => {
+      manualSelection = new Set(Array.from(document.querySelectorAll(".nic-cb:checked")).map(el => el.value));
+    });
+    const title = document.createElement("span");
+    title.textContent = n.name + (n.ipv4 ? " (" + n.ipv4 + ")" : " (no IP)");
+    lbl.appendChild(cb);
+    lbl.appendChild(title);
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = n.kind || "Link";
+    row.appendChild(lbl);
+    row.appendChild(badge);
+    wrap.appendChild(row);
+  });
+}
+
+async function loadNics() {
+  try {
+    const r = await fetch("/api/interfaces");
+    if (!r.ok) return;
+    const all = await r.json();
+    cachedNics = all.filter(i => i.up && i.ipv4);
+    renderNics();
+  } catch (_) {}
+}
+
+function updateSparkline() {
+  const peak = Math.max(10, ...rxHist, ...txHist);
+  $("chartScale").textContent = "Scale: " + Math.ceil(peak) + " Mbps";
+  const toPts = arr => arr.map((v, i) => {
+    const x = (i / (historyLen - 1)) * 600;
+    const y = 104 - (Math.min(v, peak) / peak) * 96;
+    return x.toFixed(1) + "," + y.toFixed(1);
+  }).join(" ");
+  $("rxLine").setAttribute("points", toPts(rxHist));
+  $("txLine").setAttribute("points", toPts(txHist));
+}
+
+function renderStatus(st) {
+  currentState = st.state || "standby";
+  $("ver").textContent = "v" + (st.version || "1.0.0");
+  $("httpAddr").textContent = st.http_listen || "127.0.0.1:10881";
+  $("socksAddr").textContent = st.socks5_listen || "127.0.0.1:10880";
+
+  if (!syncedInitialConfig && st.has_saved_config) {
+    syncedInitialConfig = true;
+    if (st.server && !$("serverInput").value) $("serverInput").value = st.server;
+    $("autoToggle").checked = !!st.auto_legs;
+    if (st.pipes_per_leg) $("pipesSelect").value = String(st.pipes_per_leg);
+    if (!st.auto_legs && Array.isArray(st.selected_legs) && st.selected_legs.length > 0) {
+      manualSelection = new Set(st.selected_legs);
+    }
+    renderNics();
+  }
+
+  const pill = $("statePill");
+  pill.className = "pill " + currentState;
+  $("stateText").textContent = currentState === "connected" ? "Connected" : (currentState === "connecting" ? "Connecting..." : "Standby");
+
+  const btn = $("actionBtn");
+  if (currentState === "standby") {
+    btn.className = "btn btn-primary";
+    btn.textContent = st.has_saved_config ? "Reconnect" : "Connect";
+  } else {
+    btn.className = "btn btn-danger";
+    btn.textContent = "Disconnect";
+  }
+
+  if (st.system_proxy_supported) {
+    $("sysProxyWrap").style.display = "inline-flex";
+    $("sysProxyToggle").checked = !!st.system_proxy_enabled;
+  }
+
+  const rx = Number(st.total_rx_mbps || 0);
+  const tx = Number(st.total_tx_mbps || 0);
+  $("rxMbps").textContent = rx.toFixed(1);
+  $("txMbps").textContent = tx.toFixed(1);
+  $("pipesCount").textContent = st.total_pipes || 0;
+  $("streamsSub").textContent = (st.active_streams || 0) + " streams";
+
+  rxHist.push(rx); rxHist.shift();
+  txHist.push(tx); txHist.shift();
+  updateSparkline();
+
+  const legsWrap = $("legsWrap");
+  if (!st.legs || !st.legs.length) {
+    const msg = currentState === "standby"
+      ? (st.has_saved_config
+          ? "Disconnected (" + (st.server || "saved server") + "). Click Reconnect to resume."
+          : "Enter a server URI and click Connect.")
+      : "Connecting" + (st.last_error ? " (" + st.last_error + ")" : "...");
+    setEmptyMessage(legsWrap, msg);
+    return;
+  }
+
+  const totSpeed = st.legs.reduce((a, l) => a + (l.rx_mbps || 0) + (l.tx_mbps || 0), 0);
+  legsWrap.textContent = "";
+  st.legs.forEach(l => {
+    const legSpeed = (l.rx_mbps || 0) + (l.tx_mbps || 0);
+    const share = totSpeed > 0.1 ? Math.round((legSpeed / totSpeed) * 100) : (l.active_pipes > 0 ? Math.round(100 / st.legs.length) : 0);
+    const card = document.createElement("div");
+    card.className = "leg-card";
+
+    const top = document.createElement("div");
+    top.className = "leg-top";
+    const strong = document.createElement("strong");
+    strong.textContent = l.leg_name + " (" + l.active_pipes + " pipes)";
+    const speedSpan = document.createElement("span");
+    speedSpan.className = "leg-meta";
+    speedSpan.textContent = "Down " + (l.rx_mbps || 0).toFixed(1) + " Mbps · Up " + (l.tx_mbps || 0).toFixed(1) + " Mbps";
+    top.appendChild(strong);
+    top.appendChild(speedSpan);
+
+    const barBg = document.createElement("div");
+    barBg.className = "bar-bg";
+    const barFill = document.createElement("div");
+    barFill.className = "bar-fill";
+    barFill.style.width = Math.max(2, share) + "%";
+    barBg.appendChild(barFill);
+
+    const meta = document.createElement("div");
+    meta.className = "leg-meta";
+    meta.textContent = "RTT " + Math.round(l.avg_rtt_ms || 0) + " ms (min " + Math.round(l.min_rtt_ms || 0) + " ms) · RX " + fmtMB(l.rx_bytes || 0) + " · TX " + fmtMB(l.tx_bytes || 0);
+
+    card.appendChild(top);
+    card.appendChild(barBg);
+    card.appendChild(meta);
+    legsWrap.appendChild(card);
+  });
+}
+
+async function pollStatus() {
+  try {
+    const r = await fetch("/api/status");
+    if (r.ok) renderStatus(await r.json());
+  } catch (_) {}
+}
+
+$("autoToggle").addEventListener("change", renderNics);
+$("refreshNics").addEventListener("click", loadNics);
+
+$("actionBtn").addEventListener("click", async () => {
+  showMsg("", true);
+  if (currentState !== "standby") {
+    try {
+      const r = await fetch("/api/disconnect", { method: "POST" });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        showMsg(data.error || "Disconnect failed.", false);
+        return;
+      }
+      showMsg("Disconnected.", true);
+      pollStatus();
+    } catch (_) {
+      showMsg("Cannot reach local BondMux client.", false);
+    }
+    return;
+  }
+
+  const autoLegs = $("autoToggle").checked;
+  const selected = Array.from(document.querySelectorAll(".nic-cb:checked")).map(cb => cb.value);
+  const payload = {
+    uri: $("uriInput").value.trim(),
+    server: $("serverInput").value.trim(),
+    token: $("tokenInput").value.trim(),
+    pin_sha256: $("pinInput").value.trim(),
+    auto_legs: autoLegs,
+    legs: autoLegs ? [] : selected,
+    pipes_per_leg: parseInt($("pipesSelect").value, 10) || 4,
+    save: $("saveCheck").checked
+  };
+  try {
+    const r = await fetch("/api/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      showMsg(data.error || "Connection failed.", false);
+      return;
+    }
+    const suffix = data.save_warning ? " (config not saved: " + data.save_warning + ")" : "";
+    showMsg("Connecting to " + (data.server || "server") + "..." + suffix, !data.save_warning);
+    pollStatus();
+  } catch (_) {
+    showMsg("Cannot reach local BondMux client.", false);
+  }
+});
+
+$("sysProxyToggle").addEventListener("change", async e => {
+  const enabled = e.target.checked;
+  try {
+    const r = await fetch("/api/sysproxy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled })
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      e.target.checked = !enabled;
+      showMsg(data.error || "System proxy toggle failed.", false);
+      return;
+    }
+    showMsg(enabled ? "Windows System Proxy enabled." : "Windows System Proxy restored.", true);
+  } catch (_) {
+    e.target.checked = !enabled;
+    showMsg("Cannot reach local BondMux client.", false);
+  }
+});
+
+document.querySelectorAll(".copy-btn").forEach(btn => {
+  btn.addEventListener("click", async () => {
+    const val = $(btn.dataset.copy).textContent;
+    const old = btn.textContent;
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(val);
+        copied = true;
+      }
+    } catch (_) {}
+    if (!copied) {
+      const ta = document.createElement("textarea");
+      ta.value = val;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { copied = document.execCommand("copy"); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+    btn.textContent = copied ? "Copied!" : "Copy failed";
+    setTimeout(() => { btn.textContent = old; }, 1200);
+  });
+});
+
+loadNics();
+pollStatus();
+setInterval(pollStatus, 1000);
+</script>
+</body>
+</html>
