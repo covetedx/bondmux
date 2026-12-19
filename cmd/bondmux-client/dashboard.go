@@ -3,10 +3,13 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/covetedx/bondmux/internal/config"
 	"github.com/covetedx/bondmux/internal/netif"
@@ -20,6 +23,16 @@ type socks5LegRequest struct {
 	ViaSocks5 string `json:"via_socks5"`
 	Server    string `json:"server,omitempty"`
 	Pipes     int    `json:"pipes,omitempty"`
+	Disabled  bool   `json:"disabled,omitempty"`
+}
+
+type probeSocks5Request struct {
+	Addresses []string `json:"addresses"`
+}
+
+type probeSocks5Result struct {
+	Reachable bool   `json:"reachable"`
+	Error     string `json:"error,omitempty"`
 }
 
 type connectRequest struct {
@@ -117,9 +130,101 @@ func buildSocks5Legs(items []socks5LegRequest, pipesPerLeg int) []config.LegConf
 			ViaSocks5: addr,
 			Server:    strings.TrimSpace(item.Server),
 			Pipes:     p,
+			Disabled:  item.Disabled,
 		})
 	}
 	return out
+}
+
+func isLoopbackProbeHost(host string) bool {
+	h := strings.Trim(strings.TrimSpace(host), "[]")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func buildClientConfigFromRequest(mgr *ClientManager, req connectRequest) (*config.ClientConfig, error) {
+	st := mgr.Status()
+	prevCfg := mgr.LastConfig()
+
+	extraSocks := buildSocks5Legs(req.Socks5Legs, req.PipesPerLeg)
+	if req.Socks5Legs == nil && strings.TrimSpace(req.URI) == "" && prevCfg != nil {
+		for _, l := range prevCfg.Legs {
+			if l.ViaSocks5 != "" {
+				if req.PipesPerLeg > 0 {
+					l.Pipes = req.PipesPerLeg
+				}
+				extraSocks = append(extraSocks, l)
+			}
+		}
+	}
+
+	enabledSocks := 0
+	for _, l := range extraSocks {
+		if !l.Disabled {
+			enabledSocks++
+		}
+	}
+
+	autoLegs := true
+	if req.AutoLegs != nil {
+		autoLegs = *req.AutoLegs
+	} else if len(req.Legs) > 0 || enabledSocks > 0 {
+		autoLegs = false
+	}
+	if !autoLegs && len(req.Legs) == 0 && enabledSocks == 0 {
+		return nil, errors.New("select at least one network adapter, enable a SOCKS5 link, or enable Auto-Detect")
+	}
+
+	sysProxyPref := st.SystemProxyEnabled
+	if prevCfg != nil && prevCfg.SystemProxy {
+		sysProxyPref = true
+	}
+	cfg := &config.ClientConfig{
+		Server:          strings.TrimSpace(req.Server),
+		Token:           strings.TrimSpace(req.Token),
+		PinSHA256:       strings.TrimSpace(req.PinSHA256),
+		InsecureSkipPin: req.InsecureSkipPin,
+		AutoLegs:        autoLegs,
+		SystemProxy:     sysProxyPref,
+		PipesPerLeg:     req.PipesPerLeg,
+		Socks5Listen:    st.Socks5Listen,
+		HttpListen:      st.HttpListen,
+		StatsListen:     st.StatsListen,
+	}
+	if strings.TrimSpace(req.URI) != "" {
+		u, err := config.ParseURI(req.URI)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Server = u.Server
+		cfg.Token = u.Token
+		cfg.PinSHA256 = u.PinSHA256
+		cfg.InsecureSkipPin = u.InsecureSkipPin
+	} else if cfg.Token == "" {
+		if prevCfg != nil && (cfg.Server == "" || strings.EqualFold(cfg.Server, prevCfg.Server)) {
+			cfg.Server = prevCfg.Server
+			cfg.Token = prevCfg.Token
+			if cfg.PinSHA256 == "" {
+				cfg.PinSHA256 = prevCfg.PinSHA256
+				cfg.InsecureSkipPin = prevCfg.InsecureSkipPin
+			}
+		}
+	}
+
+	if !autoLegs {
+		cfg.Legs = append(buildLegsFromSlice(req.Legs, cfg.PipesPerLeg), extraSocks...)
+	} else {
+		cfg.AutoLegs = true
+		cfg.Legs = extraSocks
+	}
+
+	if err := config.ValidateClient(cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
 func NewDashboardHandler(mgr *ClientManager, listIfaces func() ([]netif.InterfaceInfo, error)) http.Handler {
@@ -171,78 +276,8 @@ func NewDashboardHandler(mgr *ClientManager, listIfaces func() ([]netif.Interfac
 			return
 		}
 
-		st := mgr.Status()
-		prevCfg := mgr.LastConfig()
-
-		extraSocks := buildSocks5Legs(req.Socks5Legs, req.PipesPerLeg)
-		if req.Socks5Legs == nil && strings.TrimSpace(req.URI) == "" && prevCfg != nil {
-			for _, l := range prevCfg.Legs {
-				if l.ViaSocks5 != "" {
-					if req.PipesPerLeg > 0 {
-						l.Pipes = req.PipesPerLeg
-					}
-					extraSocks = append(extraSocks, l)
-				}
-			}
-		}
-
-		autoLegs := true
-		if req.AutoLegs != nil {
-			autoLegs = *req.AutoLegs
-		} else if len(req.Legs) > 0 || len(extraSocks) > 0 {
-			autoLegs = false
-		}
-		if !autoLegs && len(req.Legs) == 0 && len(extraSocks) == 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "select at least one network adapter, add a SOCKS5 link, or enable Auto-Detect"})
-			return
-		}
-
-		sysProxyPref := st.SystemProxyEnabled
-		if prevCfg != nil && prevCfg.SystemProxy {
-			sysProxyPref = true
-		}
-		cfg := &config.ClientConfig{
-			Server:          strings.TrimSpace(req.Server),
-			Token:           strings.TrimSpace(req.Token),
-			PinSHA256:       strings.TrimSpace(req.PinSHA256),
-			InsecureSkipPin: req.InsecureSkipPin,
-			AutoLegs:        autoLegs,
-			SystemProxy:     sysProxyPref,
-			PipesPerLeg:     req.PipesPerLeg,
-			Socks5Listen:    st.Socks5Listen,
-			HttpListen:      st.HttpListen,
-			StatsListen:     st.StatsListen,
-		}
-		if strings.TrimSpace(req.URI) != "" {
-			u, err := config.ParseURI(req.URI)
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-				return
-			}
-			cfg.Server = u.Server
-			cfg.Token = u.Token
-			cfg.PinSHA256 = u.PinSHA256
-			cfg.InsecureSkipPin = u.InsecureSkipPin
-		} else if cfg.Token == "" {
-
-			if prev := mgr.LastConfig(); prev != nil && (cfg.Server == "" || strings.EqualFold(cfg.Server, prev.Server)) {
-				cfg.Server = prev.Server
-				cfg.Token = prev.Token
-				if cfg.PinSHA256 == "" {
-					cfg.PinSHA256 = prev.PinSHA256
-					cfg.InsecureSkipPin = prev.InsecureSkipPin
-				}
-			}
-		}
-
-		if !autoLegs {
-			cfg.Legs = append(buildLegsFromSlice(req.Legs, cfg.PipesPerLeg), extraSocks...)
-		} else {
-			cfg.AutoLegs = true
-			cfg.Legs = extraSocks
-		}
-
-		if err := config.ValidateClient(cfg); err != nil {
+		cfg, err := buildClientConfigFromRequest(mgr, req)
+		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
@@ -261,6 +296,112 @@ func NewDashboardHandler(mgr *ClientManager, listIfaces func() ([]netif.Interfac
 			}
 		}
 		writeJSON(w, http.StatusOK, resp)
+	})
+
+	m.HandleFunc("/api/save", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+			return
+		}
+		if !checkLocalPostOrigin(r) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden origin/host"})
+			return
+		}
+
+		var req connectRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+			return
+		}
+
+		cfg, err := buildClientConfigFromRequest(mgr, req)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if err := mgr.SaveConfig(cfg, true); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save config: " + err.Error()})
+			return
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":     true,
+			"saved":  mgr.ConfigPath() != "",
+			"server": cfg.Server,
+		})
+	})
+
+	m.HandleFunc("/api/probe-socks5", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+			return
+		}
+		if !checkLocalPostOrigin(r) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden origin/host"})
+			return
+		}
+
+		var req probeSocks5Request
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+			return
+		}
+
+		const maxProbeAddrs = 16
+		unique := make([]string, 0, len(req.Addresses))
+		seen := make(map[string]struct{}, len(req.Addresses))
+		for _, raw := range req.Addresses {
+			addr := strings.TrimSpace(raw)
+			if addr == "" {
+				continue
+			}
+			if _, ok := seen[addr]; ok {
+				continue
+			}
+			seen[addr] = struct{}{}
+			unique = append(unique, addr)
+			if len(unique) >= maxProbeAddrs {
+				break
+			}
+		}
+
+		results := make(map[string]probeSocks5Result, len(unique))
+		targets := make([]string, 0, len(unique))
+		for _, addr := range unique {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil || host == "" || port == "" {
+				results[addr] = probeSocks5Result{Reachable: false, Error: "invalid host:port"}
+				continue
+			}
+			if !isLoopbackProbeHost(host) {
+				results[addr] = probeSocks5Result{Reachable: false, Error: "only local loopback addresses can be probed"}
+				continue
+			}
+			targets = append(targets, addr)
+		}
+
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for _, addr := range targets {
+			wg.Add(1)
+			go func(target string) {
+				defer wg.Done()
+				conn, dialErr := net.DialTimeout("tcp", target, 250*time.Millisecond)
+				if dialErr == nil {
+					_ = conn.Close()
+					mu.Lock()
+					results[target] = probeSocks5Result{Reachable: true}
+					mu.Unlock()
+					return
+				}
+				mu.Lock()
+				results[target] = probeSocks5Result{Reachable: false, Error: "port closed"}
+				mu.Unlock()
+			}(addr)
+		}
+		wg.Wait()
+
+		writeJSON(w, http.StatusOK, map[string]any{"results": results})
 	})
 
 	m.HandleFunc("/api/disconnect", func(w http.ResponseWriter, r *http.Request) {

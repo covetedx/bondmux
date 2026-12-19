@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sort"
 	"sync"
 	"time"
 
@@ -16,17 +17,20 @@ import (
 	"github.com/covetedx/bondmux/internal/proto"
 )
 
-var Version = "1.1.0"
+var Version = "1.2.0"
 
 type LegStatus struct {
 	LegName     string  `json:"leg_name"`
+	ViaSocks5   string  `json:"via_socks5,omitempty"`
 	ActivePipes int     `json:"active_pipes"`
+	TargetPipes int     `json:"target_pipes,omitempty"`
 	AvgRttMs    float64 `json:"avg_rtt_ms"`
 	MinRttMs    float64 `json:"min_rtt_ms"`
 	TxBytes     uint64  `json:"tx_bytes"`
 	RxBytes     uint64  `json:"rx_bytes"`
 	TxMbps      float64 `json:"tx_mbps"`
 	RxMbps      float64 `json:"rx_mbps"`
+	LastError   string  `json:"last_error,omitempty"`
 }
 
 type StatusSnapshot struct {
@@ -70,6 +74,7 @@ type ClientManager struct {
 	runCancel    context.CancelFunc
 	startedAt    time.Time
 	legs         map[string]*activeLeg
+	legErrors    map[string]string
 	lastError    string
 	socks5Listen string
 	httpListen   string
@@ -92,6 +97,7 @@ func NewClientManager(cfgPath string, discoverFn func() ([]netif.InterfaceInfo, 
 		discoverFn:      discoverFn,
 		hotPlugInterval: 5 * time.Second,
 		legs:            make(map[string]*activeLeg),
+		legErrors:       make(map[string]string),
 		socks5Listen:    config.DefaultSocks5Listen,
 		httpListen:      config.DefaultHTTPListen,
 		statsListen:     config.DefaultStatsListen,
@@ -145,6 +151,24 @@ func (m *ClientManager) Session() *mux.Session {
 	return m.sess
 }
 
+func (m *ClientManager) SaveConfig(cfg *config.ClientConfig, persist bool) error {
+	if err := config.ValidateClient(cfg); err != nil {
+		return err
+	}
+	cp := *cfg
+	cp.Legs = append([]config.LegConfig(nil), cfg.Legs...)
+
+	m.mu.Lock()
+	m.cfg = &cp
+	cfgPath := m.configPath
+	m.mu.Unlock()
+
+	if persist && cfgPath != "" {
+		return config.SaveClient(cfgPath, &cp)
+	}
+	return nil
+}
+
 func (m *ClientManager) Connect(cfg *config.ClientConfig) error {
 	if err := config.ValidateClient(cfg); err != nil {
 		return err
@@ -165,6 +189,7 @@ func (m *ClientManager) Connect(cfg *config.ClientConfig) error {
 	m.startedAt = time.Now()
 	m.lastError = ""
 	m.legs = make(map[string]*activeLeg)
+	m.legErrors = make(map[string]string)
 
 	runCtx, runCancel := context.WithCancel(context.Background())
 	m.runCancel = runCancel
@@ -184,6 +209,9 @@ func (m *ClientManager) Connect(cfg *config.ClientConfig) error {
 
 	if autoMode {
 		for _, leg := range staticLegs {
+			if leg.Disabled {
+				continue
+			}
 			if leg.ViaSocks5 != "" {
 				m.startLegLockedOrSpawn(runCtx, sess, &cp, tlsCfg, sid, leg)
 			}
@@ -192,6 +220,9 @@ func (m *ClientManager) Connect(cfg *config.ClientConfig) error {
 		go m.watchAutoLegs(runCtx, sess, &cp, tlsCfg, sid)
 	} else {
 		for _, leg := range staticLegs {
+			if leg.Disabled {
+				continue
+			}
 			m.startLegLockedOrSpawn(runCtx, sess, &cp, tlsCfg, sid, leg)
 		}
 	}
@@ -252,6 +283,7 @@ func (m *ClientManager) syncAutoLegs(parent context.Context, sess *mux.Session, 
 			log.Printf("Auto-leg removed/changed: %s", name)
 			al.cancel()
 			delete(m.legs, name)
+			delete(m.legErrors, name)
 		}
 	}
 
@@ -301,6 +333,20 @@ func (m *ClientManager) setLastError(msg string) {
 	m.mu.Unlock()
 }
 
+func (m *ClientManager) setLegError(legName, msg string) {
+	m.mu.Lock()
+	if msg == "" {
+		delete(m.legErrors, legName)
+		if len(m.legErrors) == 0 {
+			m.lastError = ""
+		}
+	} else {
+		m.legErrors[legName] = msg
+		m.lastError = fmt.Sprintf("%s: %s", legName, msg)
+	}
+	m.mu.Unlock()
+}
+
 func (m *ClientManager) maintainPipeWorker(ctx context.Context, sess *mux.Session, cfg *config.ClientConfig, tlsCfg *tls.Config, sid [16]byte, leg config.LegConfig, idx int) {
 	label := fmt.Sprintf("%s#%d", leg.Name, idx)
 	targetServer := cfg.Server
@@ -342,7 +388,7 @@ func (m *ClientManager) maintainPipeWorker(ctx context.Context, sess *mux.Sessio
 				log.Printf("[%s] Waiting for link/server (%v); retrying in background...", leg.Name, err)
 				loggedWait = true
 			}
-			m.setLastError(fmt.Sprintf("%s: %v", leg.Name, err))
+			m.setLegError(leg.Name, err.Error())
 			if !sleepCtx(3 * time.Second) {
 				return
 			}
@@ -356,7 +402,7 @@ func (m *ClientManager) maintainPipeWorker(ctx context.Context, sess *mux.Sessio
 			if ctx.Err() != nil {
 				return
 			}
-			m.setLastError(fmt.Sprintf("%s TLS: %v", leg.Name, err))
+			m.setLegError(leg.Name, "TLS: "+err.Error())
 			if !sleepCtx(3 * time.Second) {
 				return
 			}
@@ -370,7 +416,7 @@ func (m *ClientManager) maintainPipeWorker(ctx context.Context, sess *mux.Sessio
 				return
 			}
 			log.Printf("[%s] Handshake error: %v", label, err)
-			m.setLastError(fmt.Sprintf("%s auth: %v", leg.Name, err))
+			m.setLegError(leg.Name, "auth: "+err.Error())
 			if !sleepCtx(4 * time.Second) {
 				return
 			}
@@ -378,7 +424,7 @@ func (m *ClientManager) maintainPipeWorker(ctx context.Context, sess *mux.Sessio
 		}
 
 		loggedWait = false
-		m.setLastError("")
+		m.setLegError(leg.Name, "")
 
 		p := sess.AddPipe(tlsConn, leg.Name, label)
 		if p == nil {
@@ -409,6 +455,7 @@ func (m *ClientManager) Disconnect() {
 	m.runCancel = nil
 	m.sess = nil
 	m.legs = make(map[string]*activeLeg)
+	m.legErrors = make(map[string]string)
 	m.startedAt = time.Time{}
 	m.lastError = ""
 	m.mu.Unlock()
@@ -483,7 +530,7 @@ func (m *ClientManager) Status() StatusSnapshot {
 		for _, l := range cfg.Legs {
 			if l.ViaSocks5 != "" {
 				socks5Legs = append(socks5Legs, l)
-			} else if !cfg.AutoLegs {
+			} else if !cfg.AutoLegs && !l.Disabled {
 				if l.Interface != "" {
 					selected = append(selected, l.Interface)
 				} else if l.LocalIP != "" {
@@ -500,6 +547,14 @@ func (m *ClientManager) Status() StatusSnapshot {
 				selected = append(selected, name)
 			}
 		}
+	}
+	activeLegCfgs := make(map[string]config.LegConfig, len(m.legs))
+	for name, al := range m.legs {
+		activeLegCfgs[name] = al.cfg
+	}
+	legErrs := make(map[string]string, len(m.legErrors))
+	for name, msg := range m.legErrors {
+		legErrs[name] = msg
 	}
 	m.mu.Unlock()
 
@@ -552,7 +607,7 @@ func (m *ClientManager) Status() StatusSnapshot {
 		m.prevSampleAt = now
 	}
 	var totTx, totRx float64
-	outLegs := make([]LegStatus, 0, len(rawLegs))
+	byName := make(map[string]LegStatus, len(rawLegs)+len(activeLegCfgs))
 	for _, st := range rawLegs {
 		txMbps := m.cachedTxMbps[st.LegName]
 		rxMbps := m.cachedRxMbps[st.LegName]
@@ -573,7 +628,7 @@ func (m *ClientManager) Status() StatusSnapshot {
 		}
 		totTx += txMbps
 		totRx += rxMbps
-		outLegs = append(outLegs, LegStatus{
+		ls := LegStatus{
 			LegName:     st.LegName,
 			ActivePipes: st.ActivePipes,
 			AvgRttMs:    st.AvgRttMs,
@@ -582,9 +637,45 @@ func (m *ClientManager) Status() StatusSnapshot {
 			RxBytes:     st.RxBytes,
 			TxMbps:      txMbps,
 			RxMbps:      rxMbps,
-		})
+		}
+		if alCfg, ok := activeLegCfgs[st.LegName]; ok {
+			ls.ViaSocks5 = alCfg.ViaSocks5
+			ls.TargetPipes = alCfg.Pipes
+		}
+		if ls.TargetPipes <= 0 {
+			ls.TargetPipes = snap.PipesPerLeg
+		}
+		if msg := legErrs[st.LegName]; msg != "" && ls.ActivePipes == 0 {
+			ls.LastError = msg
+		}
+		byName[st.LegName] = ls
 	}
 	m.rateMu.Unlock()
+
+	for name, alCfg := range activeLegCfgs {
+		if _, exists := byName[name]; exists {
+			continue
+		}
+		target := alCfg.Pipes
+		if target <= 0 {
+			target = snap.PipesPerLeg
+		}
+		byName[name] = LegStatus{
+			LegName:     name,
+			ViaSocks5:   alCfg.ViaSocks5,
+			ActivePipes: 0,
+			TargetPipes: target,
+			LastError:   legErrs[name],
+		}
+	}
+
+	outLegs := make([]LegStatus, 0, len(byName))
+	for _, ls := range byName {
+		outLegs = append(outLegs, ls)
+	}
+	sort.Slice(outLegs, func(i, j int) bool {
+		return outLegs[i].LegName < outLegs[j].LegName
+	})
 
 	snap.TotalTxMbps = totTx
 	snap.TotalRxMbps = totRx

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -158,11 +159,11 @@ func TestDashboardHTMLNoInnerHTMLXSS(t *testing.T) {
 			t.Fatalf("dashboard HTML uses unsafe innerHTML with leg_name/last_error")
 		}
 	}
-	if strings.Contains(html, "card.innerHTML") || strings.Contains(html, `legsWrap.innerHTML = currentState`) {
-		t.Fatalf("dashboard HTML must use DOM textContent instead of innerHTML for dynamic fields")
+	if strings.Contains(html, "innerHTML") {
+		t.Fatalf("dashboard HTML must use DOM textContent instead of innerHTML")
 	}
-	if !strings.Contains(html, "manualSelection") || !strings.Contains(html, "await navigator.clipboard.writeText") || !strings.Contains(html, "socks5_legs") {
-		t.Fatalf("dashboard HTML should preserve manual NIC selections, support socks5_legs UI, and await clipboard write")
+	if !strings.Contains(html, "manualSelection") || !strings.Contains(html, "await navigator.clipboard.writeText") || !strings.Contains(html, "socks5_legs") || !strings.Contains(html, "/api/save") || !strings.Contains(html, "/api/probe-socks5") {
+		t.Fatalf("dashboard HTML missing expected UI controls or API calls")
 	}
 }
 
@@ -369,5 +370,135 @@ func TestDashboardHybridSocks5LegsSaveAndReconnect(t *testing.T) {
 	}
 	if got := mgr.Status().Socks5Legs; len(got) != 1 || got[0].Name != "SSH-Tunnel" {
 		t.Fatalf("expected SSH-Tunnel in auto+socks5 status, got %+v", got)
+	}
+}
+
+func TestDashboardSaveAndProbeSocks5(t *testing.T) {
+	srvAddr, token, pin, stopSrv := startInProcessBondServer(t)
+	defer stopSrv()
+
+	cfgPath := filepath.Join(t.TempDir(), "client.json")
+	mgr := NewClientManager(cfgPath, nil)
+	defer mgr.Shutdown()
+	h := NewDashboardHandler(mgr, nil)
+
+	// Save settings while in standby without connecting.
+	saveBody, _ := json.Marshal(map[string]any{
+		"uri":       config.FormatURI(srvAddr, token, pin),
+		"auto_legs": false,
+		"legs":      []string{"Wi-Fi"},
+		"socks5_legs": []map[string]any{
+			{"name": "Xray-Mobile", "via_socks5": "127.0.0.1:20802", "server": "127.0.0.1:10550", "disabled": true},
+		},
+		"pipes_per_leg": 6,
+	})
+	saveReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/save", bytes.NewReader(saveBody))
+	saveReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	saveRec := httptest.NewRecorder()
+	h.ServeHTTP(saveRec, saveReq)
+	if saveRec.Code != http.StatusOK {
+		t.Fatalf("/api/save failed: %d %s", saveRec.Code, saveRec.Body.String())
+	}
+
+	// Must remain in standby while preserving saved config in both status and client.json.
+	st := mgr.Status()
+	if st.State != "standby" || !st.HasSavedConfig || st.PipesPerLeg != 6 || len(st.SelectedLegs) != 1 || st.SelectedLegs[0] != "Wi-Fi" {
+		t.Fatalf("unexpected standby status after /api/save: %+v", st)
+	}
+	if len(st.Socks5Legs) != 1 || !st.Socks5Legs[0].Disabled || st.Socks5Legs[0].Name != "Xray-Mobile" {
+		t.Fatalf("expected disabled SOCKS5 leg preserved after /api/save, got %+v", st.Socks5Legs)
+	}
+	loaded, err := config.LoadClient(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadClient after /api/save: %v", err)
+	}
+	if len(loaded.Legs) != 2 || !loaded.Legs[1].Disabled || loaded.PipesPerLeg != 6 {
+		t.Fatalf("unexpected saved client.json after /api/save: %+v", loaded)
+	}
+
+	// Cross-origin /api/save must be rejected.
+	badSaveReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/save", bytes.NewReader(saveBody))
+	badSaveReq.Header.Set("Origin", "https://evil.example")
+	badSaveRec := httptest.NewRecorder()
+	h.ServeHTTP(badSaveRec, badSaveReq)
+	if badSaveRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-origin /api/save, got %d", badSaveRec.Code)
+	}
+
+	// Reject connect/save when auto_legs=false and only disabled SOCKS5 legs exist.
+	noEnabledBody, _ := json.Marshal(map[string]any{
+		"auto_legs": false,
+		"legs":      []string{},
+		"socks5_legs": []map[string]any{
+			{"name": "OnlyDisabled", "via_socks5": "127.0.0.1:20802", "disabled": true},
+		},
+	})
+	noEnabledReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/connect", bytes.NewReader(noEnabledBody))
+	noEnabledReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	noEnabledRec := httptest.NewRecorder()
+	h.ServeHTTP(noEnabledRec, noEnabledReq)
+	if noEnabledRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when all legs are disabled and auto_legs=false, got %d %s", noEnabledRec.Code, noEnabledRec.Body.String())
+	}
+
+	// /api/probe-socks5: test listening port, closed port, invalid addr, and non-loopback rejection.
+	openLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("openLn: %v", err)
+	}
+	defer openLn.Close()
+	go func() {
+		for {
+			c, err := openLn.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+
+	closedLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("closedLn: %v", err)
+	}
+	closedAddr := closedLn.Addr().String()
+	_ = closedLn.Close()
+
+	probeBody, _ := json.Marshal(map[string]any{
+		"addresses": []string{openLn.Addr().String(), closedAddr, "bad-addr", "8.8.8.8:53"},
+	})
+	probeReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/probe-socks5", bytes.NewReader(probeBody))
+	probeReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	probeRec := httptest.NewRecorder()
+	h.ServeHTTP(probeRec, probeReq)
+	if probeRec.Code != http.StatusOK {
+		t.Fatalf("/api/probe-socks5 failed: %d %s", probeRec.Code, probeRec.Body.String())
+	}
+	var probeResp struct {
+		Results map[string]probeSocks5Result `json:"results"`
+	}
+	if err := json.Unmarshal(probeRec.Body.Bytes(), &probeResp); err != nil {
+		t.Fatalf("unmarshal probe resp: %v", err)
+	}
+	if !probeResp.Results[openLn.Addr().String()].Reachable {
+		t.Fatalf("expected open local port to be reachable: %+v", probeResp.Results)
+	}
+	if probeResp.Results[closedAddr].Reachable {
+		t.Fatalf("expected closed local port to be unreachable: %+v", probeResp.Results)
+	}
+	if probeResp.Results["bad-addr"].Error != "invalid host:port" {
+		t.Fatalf("expected invalid host:port error for bad-addr: %+v", probeResp.Results["bad-addr"])
+	}
+	if probeResp.Results["8.8.8.8:53"].Reachable || !strings.Contains(probeResp.Results["8.8.8.8:53"].Error, "loopback") {
+		t.Fatalf("expected non-loopback address to be refused: %+v", probeResp.Results["8.8.8.8:53"])
+	}
+
+	// Cross-origin /api/probe-socks5 must be rejected.
+	badProbeReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/probe-socks5", bytes.NewReader(probeBody))
+	badProbeReq.Header.Set("Origin", "https://evil.example")
+	badProbeRec := httptest.NewRecorder()
+	h.ServeHTTP(badProbeRec, badProbeReq)
+	if badProbeRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-origin /api/probe-socks5, got %d", badProbeRec.Code)
 	}
 }

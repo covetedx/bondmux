@@ -36,6 +36,7 @@ type LegConfig struct {
 	ViaSocks5 string `json:"via_socks5,omitempty"`
 	Server    string `json:"server,omitempty"`
 	Pipes     int    `json:"pipes,omitempty"`
+	Disabled  bool   `json:"disabled,omitempty"`
 }
 
 type ClientConfig struct {
@@ -183,6 +184,7 @@ func ValidateClient(cfg *ClientConfig) error {
 		return errors.New("pin_sha256 is required unless insecure_skip_pin is true")
 	}
 	ApplyClientDefaults(cfg)
+	enabledLegs := 0
 	for i, leg := range cfg.Legs {
 		if leg.ViaSocks5 != "" {
 			if h, p, err := net.SplitHostPort(leg.ViaSocks5); err != nil || h == "" || p == "" {
@@ -194,9 +196,14 @@ func ValidateClient(cfg *ClientConfig) error {
 				return fmt.Errorf("leg %d (%s) invalid server host:port %q", i+1, leg.Name, leg.Server)
 			}
 		}
+		if !leg.Disabled {
+			enabledLegs++
+		}
 	}
 	if !cfg.AutoLegs && len(cfg.Legs) == 0 {
 		cfg.AutoLegs = true
+	} else if !cfg.AutoLegs && enabledLegs == 0 {
+		return errors.New("at least one leg must be enabled when auto_legs is false")
 	}
 	return nil
 }

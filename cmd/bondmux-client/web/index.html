@@ -109,25 +109,59 @@
   }
   .socks-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
   .socks-row {
-    display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px;
-    padding: 8px; border-radius: 9px; background: #0e1624; border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 7px;
+    padding: 9px; border-radius: 10px; background: #0e1624; border: 1px solid var(--border);
+    transition: opacity .15s;
   }
-  .socks-row .socks-srv { grid-column: 1 / 3; }
-  .socks-row input { padding: 7px 9px; font-size: 12px; border-radius: 8px; }
+  .socks-row.is-disabled { opacity: 0.58; }
+  .socks-row-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .socks-toggle {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+    color: var(--text); font-weight: 600; cursor: pointer; user-select: none;
+  }
+  .socks-row-actions { display: inline-flex; align-items: center; gap: 6px; }
+  .probe-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+    background: #1e293b; color: var(--muted); border: 1px solid var(--border);
+  }
+  .probe-badge .pdot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+  .probe-badge.ok { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.35); color: #86efac; }
+  .probe-badge.ok .pdot { background: var(--green); }
+  .probe-badge.err { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; }
+  .probe-badge.err .pdot { background: var(--red); }
+  .socks-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .socks-grid .socks-srv { grid-column: 1 / 3; }
+  .socks-row input[type="text"] { padding: 7px 9px; font-size: 12px; border-radius: 8px; }
   .socks-rm {
     background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35);
-    border-radius: 8px; padding: 0 9px; cursor: pointer; font-weight: 700; font-size: 13px;
+    border-radius: 7px; padding: 2px 8px; cursor: pointer; font-weight: 700; font-size: 13px; line-height: 1.2;
   }
   .socks-hint { font-size: 11.5px; color: var(--muted); margin: -4px 0 8px; }
+  .socks-head-actions { display: inline-flex; align-items: center; gap: 8px; }
+  .tip-banner {
+    display: none; margin: 0 0 12px; padding: 9px 11px; border-radius: 9px; font-size: 12px;
+    background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.38); color: #fde68a;
+  }
+  .tip-banner.show { display: block; }
   .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; margin-bottom: 14px; }
   .check-inline { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding-bottom: 10px; cursor: pointer; }
+  .btn-row { display: flex; gap: 10px; align-items: stretch; }
   .btn {
     width: 100%; padding: 12px 16px; border: none; border-radius: 11px;
     font-size: 14px; font-weight: 700; cursor: pointer; transition: transform .08s, opacity .15s;
   }
   .btn:active { transform: scale(0.99); }
   .btn-primary { background: linear-gradient(135deg, var(--accent), #22c55e); color: #05131f; }
+  .btn-secondary {
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    flex: 0 0 auto; width: auto; min-width: 96px;
+  }
   .btn-danger { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+  .btn-row .btn-primary { flex: 1 1 auto; }
+  .btn-row .btn-danger.compact { flex: 0 0 auto; width: auto; min-width: 112px; }
   .msg {
     margin-top: 10px; padding: 9px 11px; border-radius: 9px; font-size: 12.5px; display: none;
   }
@@ -155,11 +189,19 @@
   .leg-card {
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px;
   }
-  .leg-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .leg-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+  .leg-title { display: inline-flex; align-items: center; gap: 7px; }
   .leg-top strong { font-size: 13.5px; }
+  .leg-tag {
+    font-size: 10.5px; padding: 1px 6px; border-radius: 5px;
+    background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35);
+    color: var(--accent); font-weight: 600;
+  }
   .leg-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .leg-err { font-size: 11.5px; color: #fca5a5; margin-top: 5px; word-break: break-word; }
   .bar-bg { height: 7px; border-radius: 999px; background: #0b111b; overflow: hidden; margin: 7px 0; }
   .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--green)); transition: width .35s; }
+  .bar-fill.waiting { background: var(--amber); opacity: 0.7; }
   .proxy-bar {
     display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
   }
@@ -183,7 +225,7 @@
     <div class="brand">
       <div class="logo">BM</div>
       <div>
-        <h1>BondMux <span id="ver" style="font-size:12px;color:var(--muted);font-weight:500;">v1.0</span></h1>
+        <h1>BondMux <span id="ver" style="font-size:12px;color:var(--muted);font-weight:500;">v1.2</span></h1>
         <small>Multi-WAN TCP Proxy</small>
       </div>
     </div>
@@ -245,10 +287,14 @@
 
       <div class="nic-head">
         <span>External SOCKS5 links</span>
-        <button id="addSocksBtn" class="btn-link" type="button">+ Add SOCKS5</button>
+        <div class="socks-head-actions">
+          <button id="probeSocksBtn" class="btn-link" type="button">Test ports</button>
+          <button id="addSocksBtn" class="btn-link" type="button">+ Add SOCKS5</button>
+        </div>
       </div>
       <div class="socks-hint">Optional: bond a local SOCKS5 proxy (Xray, Happ, SSH -D, RDPSafe-VPN) alongside physical adapters.</div>
       <div id="socksList" class="socks-list"></div>
+      <div id="hybridTip" class="tip-banner"></div>
 
       <div class="row-2">
         <label class="field" style="margin:0;">
@@ -265,7 +311,10 @@
         </label>
       </div>
 
-      <button id="actionBtn" class="btn btn-primary" type="button">Connect</button>
+      <div class="btn-row">
+        <button id="actionBtn" class="btn btn-primary" type="button">Connect</button>
+        <button id="secondaryBtn" class="btn btn-secondary" type="button">Save</button>
+      </div>
       <div id="feedback" class="msg"></div>
     </section>
 
@@ -324,7 +373,11 @@ let currentState = "standby";
 let cachedNics = [];
 let manualSelection = null;
 let socks5Rows = [];
+let probeResults = {};
+let probeTimer = null;
 let syncedInitialConfig = false;
+let hasSavedConfig = false;
+let hasUnsavedChanges = false;
 
 function showMsg(text, ok) {
   const el = $("feedback");
@@ -343,6 +396,52 @@ function setEmptyMessage(container, text) {
 
 function fmtMB(bytes) {
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+function updateActionButtons() {
+  const primary = $("actionBtn");
+  const secondary = $("secondaryBtn");
+  if (currentState === "standby") {
+    primary.className = "btn btn-primary";
+    primary.dataset.action = "connect";
+    primary.textContent = hasSavedConfig ? "Reconnect" : "Connect";
+    secondary.style.display = "block";
+    secondary.className = "btn btn-secondary";
+    secondary.dataset.action = "save";
+    secondary.textContent = hasUnsavedChanges ? "Save*" : "Save";
+  } else if (hasUnsavedChanges) {
+    primary.className = "btn btn-primary";
+    primary.dataset.action = "apply";
+    primary.textContent = "Apply & Reconnect";
+    secondary.style.display = "block";
+    secondary.className = "btn btn-danger compact";
+    secondary.dataset.action = "disconnect";
+    secondary.textContent = "Disconnect";
+  } else {
+    primary.className = "btn btn-danger";
+    primary.dataset.action = "disconnect";
+    primary.textContent = "Disconnect";
+    secondary.style.display = "none";
+    secondary.dataset.action = "";
+  }
+}
+
+function updateHybridTip() {
+  const tip = $("hybridTip");
+  const hasEnabledSocks = socks5Rows.some(r => !r.disabled && (r.via_socks5 || "").trim() !== "");
+  if ($("autoToggle").checked && hasEnabledSocks) {
+    tip.textContent = "Tip: Auto-detect is ON. Turn it off and pick only direct adapters if one of your interfaces is already routed through the SOCKS5 tunnel.";
+    tip.className = "tip-banner show";
+  } else {
+    tip.textContent = "";
+    tip.className = "tip-banner";
+  }
+}
+
+function markDirty() {
+  hasUnsavedChanges = true;
+  updateHybridTip();
+  updateActionButtons();
 }
 
 function renderNics() {
@@ -365,6 +464,7 @@ function renderNics() {
     cb.disabled = autoOn;
     cb.addEventListener("change", () => {
       manualSelection = new Set(Array.from(document.querySelectorAll(".nic-cb:checked")).map(el => el.value));
+      markDirty();
     });
     const title = document.createElement("span");
     title.textContent = n.name + (n.ipv4 ? " (" + n.ipv4 + ")" : " (no IP)");
@@ -379,24 +479,120 @@ function renderNics() {
   });
 }
 
+function applyProbeBadge(badgeEl, row) {
+  badgeEl.textContent = "";
+  const dot = document.createElement("span");
+  dot.className = "pdot";
+  const txt = document.createElement("span");
+  const addr = (row.via_socks5 || "").trim();
+  if (row.disabled) {
+    badgeEl.className = "probe-badge";
+    badgeEl.title = "Link is disabled";
+    txt.textContent = "Disabled";
+  } else if (!addr) {
+    badgeEl.className = "probe-badge";
+    badgeEl.title = "";
+    txt.textContent = "Enter port";
+  } else {
+    const res = probeResults[addr];
+    if (!res) {
+      badgeEl.className = "probe-badge";
+      badgeEl.title = "";
+      txt.textContent = "Unchecked";
+    } else if (res.reachable) {
+      badgeEl.className = "probe-badge ok";
+      badgeEl.title = addr + " is listening";
+      txt.textContent = "Listening";
+    } else if (res.error && res.error.indexOf("loopback") !== -1) {
+      badgeEl.className = "probe-badge";
+      badgeEl.title = res.error;
+      txt.textContent = "Remote";
+    } else {
+      badgeEl.className = "probe-badge err";
+      badgeEl.title = res.error || "Port closed";
+      txt.textContent = res.error === "invalid host:port" ? "Invalid addr" : "Port closed";
+    }
+  }
+  badgeEl.appendChild(dot);
+  badgeEl.appendChild(txt);
+}
+
+function refreshProbeBadges() {
+  const badges = document.querySelectorAll(".probe-badge[data-idx]");
+  badges.forEach(el => {
+    const idx = parseInt(el.dataset.idx, 10);
+    if (!Number.isNaN(idx) && socks5Rows[idx]) {
+      applyProbeBadge(el, socks5Rows[idx]);
+    }
+  });
+}
+
+async function probeSocks5Ports() {
+  const addrs = socks5Rows
+    .map(r => (r.via_socks5 || "").trim())
+    .filter(a => a !== "");
+  if (!addrs.length) {
+    refreshProbeBadges();
+    return;
+  }
+  try {
+    const r = await fetch("/api/probe-socks5", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ addresses: addrs })
+    });
+    if (!r.ok) return;
+    const data = await r.json();
+    if (data && data.results) {
+      Object.keys(data.results).forEach(k => {
+        probeResults[k] = data.results[k];
+      });
+      refreshProbeBadges();
+    }
+  } catch (_) {}
+}
+
+function scheduleProbe() {
+  if (probeTimer) clearTimeout(probeTimer);
+  probeTimer = setTimeout(probeSocks5Ports, 450);
+}
+
 function renderSocks5Rows() {
   const wrap = $("socksList");
   wrap.textContent = "";
   socks5Rows.forEach((row, idx) => {
     const box = document.createElement("div");
-    box.className = "socks-row";
+    box.className = "socks-row" + (row.disabled ? " is-disabled" : "");
 
-    const nameIn = document.createElement("input");
-    nameIn.type = "text";
-    nameIn.placeholder = "Name (e.g. Xray-Mobile)";
-    nameIn.value = row.name || "";
-    nameIn.addEventListener("input", () => { row.name = nameIn.value; });
+    const top = document.createElement("div");
+    top.className = "socks-row-top";
 
-    const addrIn = document.createElement("input");
-    addrIn.type = "text";
-    addrIn.placeholder = "SOCKS5 (127.0.0.1:20802)";
-    addrIn.value = row.via_socks5 || "";
-    addrIn.addEventListener("input", () => { row.via_socks5 = addrIn.value; });
+    const toggleLbl = document.createElement("label");
+    toggleLbl.className = "socks-toggle";
+    const enCb = document.createElement("input");
+    enCb.type = "checkbox";
+    enCb.checked = !row.disabled;
+    const enText = document.createElement("span");
+    enText.textContent = row.disabled ? "Disabled" : "Enabled";
+    toggleLbl.appendChild(enCb);
+    toggleLbl.appendChild(enText);
+
+    const actions = document.createElement("div");
+    actions.className = "socks-row-actions";
+
+    const badge = document.createElement("span");
+    badge.className = "probe-badge";
+    badge.dataset.idx = String(idx);
+    applyProbeBadge(badge, row);
+
+    enCb.addEventListener("change", () => {
+      row.disabled = !enCb.checked;
+      box.className = "socks-row" + (row.disabled ? " is-disabled" : "");
+      enText.textContent = row.disabled ? "Disabled" : "Enabled";
+      applyProbeBadge(badge, row);
+      markDirty();
+      if (!row.disabled && (row.via_socks5 || "").trim()) scheduleProbe();
+    });
 
     const rmBtn = document.createElement("button");
     rmBtn.type = "button";
@@ -406,6 +602,35 @@ function renderSocks5Rows() {
     rmBtn.addEventListener("click", () => {
       socks5Rows.splice(idx, 1);
       renderSocks5Rows();
+      markDirty();
+    });
+
+    actions.appendChild(badge);
+    actions.appendChild(rmBtn);
+    top.appendChild(toggleLbl);
+    top.appendChild(actions);
+
+    const grid = document.createElement("div");
+    grid.className = "socks-grid";
+
+    const nameIn = document.createElement("input");
+    nameIn.type = "text";
+    nameIn.placeholder = "Name (e.g. Xray-Mobile)";
+    nameIn.value = row.name || "";
+    nameIn.addEventListener("input", () => {
+      row.name = nameIn.value;
+      markDirty();
+    });
+
+    const addrIn = document.createElement("input");
+    addrIn.type = "text";
+    addrIn.placeholder = "SOCKS5 (127.0.0.1:20802)";
+    addrIn.value = row.via_socks5 || "";
+    addrIn.addEventListener("input", () => {
+      row.via_socks5 = addrIn.value;
+      applyProbeBadge(badge, row);
+      markDirty();
+      scheduleProbe();
     });
 
     const srvIn = document.createElement("input");
@@ -413,14 +638,20 @@ function renderSocks5Rows() {
     srvIn.className = "socks-srv";
     srvIn.placeholder = "Optional server via tunnel (e.g. 127.0.0.1:10550)";
     srvIn.value = row.server || "";
-    srvIn.addEventListener("input", () => { row.server = srvIn.value; });
+    srvIn.addEventListener("input", () => {
+      row.server = srvIn.value;
+      markDirty();
+    });
 
-    box.appendChild(nameIn);
-    box.appendChild(addrIn);
-    box.appendChild(rmBtn);
-    box.appendChild(srvIn);
+    grid.appendChild(nameIn);
+    grid.appendChild(addrIn);
+    grid.appendChild(srvIn);
+
+    box.appendChild(top);
+    box.appendChild(grid);
     wrap.appendChild(box);
   });
+  updateHybridTip();
 }
 
 async function loadNics() {
@@ -447,7 +678,8 @@ function updateSparkline() {
 
 function renderStatus(st) {
   currentState = st.state || "standby";
-  $("ver").textContent = "v" + (st.version || "1.0.0");
+  hasSavedConfig = !!st.has_saved_config;
+  $("ver").textContent = "v" + (st.version || "1.2.0");
   $("httpAddr").textContent = st.http_listen || "127.0.0.1:10881";
   $("socksAddr").textContent = st.socks5_listen || "127.0.0.1:10880";
 
@@ -463,25 +695,20 @@ function renderStatus(st) {
       socks5Rows = st.socks5_legs.map(l => ({
         name: l.name || "",
         via_socks5: l.via_socks5 || "",
-        server: l.server || ""
+        server: l.server || "",
+        disabled: !!l.disabled
       }));
       renderSocks5Rows();
+      probeSocks5Ports();
     }
     renderNics();
+    updateHybridTip();
   }
 
   const pill = $("statePill");
   pill.className = "pill " + currentState;
   $("stateText").textContent = currentState === "connected" ? "Connected" : (currentState === "connecting" ? "Connecting..." : "Standby");
-
-  const btn = $("actionBtn");
-  if (currentState === "standby") {
-    btn.className = "btn btn-primary";
-    btn.textContent = st.has_saved_config ? "Reconnect" : "Connect";
-  } else {
-    btn.className = "btn btn-danger";
-    btn.textContent = "Disconnect";
-  }
+  updateActionButtons();
 
   if (st.system_proxy_supported) {
     $("sysProxyWrap").style.display = "inline-flex";
@@ -511,37 +738,68 @@ function renderStatus(st) {
   }
 
   const totSpeed = st.legs.reduce((a, l) => a + (l.rx_mbps || 0) + (l.tx_mbps || 0), 0);
+  const activeCount = st.legs.filter(l => (l.active_pipes || 0) > 0).length || st.legs.length;
   legsWrap.textContent = "";
   st.legs.forEach(l => {
     const legSpeed = (l.rx_mbps || 0) + (l.tx_mbps || 0);
-    const share = totSpeed > 0.1 ? Math.round((legSpeed / totSpeed) * 100) : (l.active_pipes > 0 ? Math.round(100 / st.legs.length) : 0);
+    const isUp = (l.active_pipes || 0) > 0;
+    const share = !isUp ? 0 : (totSpeed > 0.1 ? Math.round((legSpeed / totSpeed) * 100) : Math.round(100 / activeCount));
     const card = document.createElement("div");
     card.className = "leg-card";
 
     const top = document.createElement("div");
     top.className = "leg-top";
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "leg-title";
     const strong = document.createElement("strong");
-    strong.textContent = l.leg_name + " (" + l.active_pipes + " pipes)";
+    const targetStr = l.target_pipes && l.active_pipes < l.target_pipes
+      ? (l.active_pipes + "/" + l.target_pipes + " pipes")
+      : (l.active_pipes + " pipes");
+    strong.textContent = l.leg_name + " (" + targetStr + ")";
+    titleWrap.appendChild(strong);
+    if (l.via_socks5) {
+      const tag = document.createElement("span");
+      tag.className = "leg-tag";
+      tag.textContent = "SOCKS5";
+      titleWrap.appendChild(tag);
+    }
+
     const speedSpan = document.createElement("span");
     speedSpan.className = "leg-meta";
-    speedSpan.textContent = "Down " + (l.rx_mbps || 0).toFixed(1) + " Mbps · Up " + (l.tx_mbps || 0).toFixed(1) + " Mbps";
-    top.appendChild(strong);
+    speedSpan.textContent = isUp
+      ? ("Down " + (l.rx_mbps || 0).toFixed(1) + " Mbps · Up " + (l.tx_mbps || 0).toFixed(1) + " Mbps")
+      : "Waiting...";
+    top.appendChild(titleWrap);
     top.appendChild(speedSpan);
 
     const barBg = document.createElement("div");
     barBg.className = "bar-bg";
     const barFill = document.createElement("div");
-    barFill.className = "bar-fill";
-    barFill.style.width = Math.max(2, share) + "%";
+    barFill.className = "bar-fill" + (isUp ? "" : " waiting");
+    barFill.style.width = (isUp ? Math.max(2, share) : 12) + "%";
     barBg.appendChild(barFill);
 
     const meta = document.createElement("div");
     meta.className = "leg-meta";
-    meta.textContent = "RTT " + Math.round(l.avg_rtt_ms || 0) + " ms (min " + Math.round(l.min_rtt_ms || 0) + " ms) · RX " + fmtMB(l.rx_bytes || 0) + " · TX " + fmtMB(l.tx_bytes || 0);
+    if (isUp) {
+      meta.textContent = "RTT " + Math.round(l.avg_rtt_ms || 0) + " ms (min " + Math.round(l.min_rtt_ms || 0) + " ms) · RX " + fmtMB(l.rx_bytes || 0) + " · TX " + fmtMB(l.tx_bytes || 0);
+    } else if (l.via_socks5) {
+      meta.textContent = "Connecting via SOCKS5 " + l.via_socks5 + "...";
+    } else {
+      meta.textContent = "Connecting to server...";
+    }
 
     card.appendChild(top);
     card.appendChild(barBg);
     card.appendChild(meta);
+
+    if (l.last_error) {
+      const errLine = document.createElement("div");
+      errLine.className = "leg-err";
+      errLine.textContent = l.last_error;
+      card.appendChild(errLine);
+    }
     legsWrap.appendChild(card);
   });
 }
@@ -553,16 +811,33 @@ async function pollStatus() {
   } catch (_) {}
 }
 
-$("autoToggle").addEventListener("change", renderNics);
-$("refreshNics").addEventListener("click", loadNics);
-$("addSocksBtn").addEventListener("click", () => {
-  socks5Rows.push({ name: "", via_socks5: "", server: "" });
-  renderSocks5Rows();
-});
+function buildConfigPayload(forceSave) {
+  const autoLegs = $("autoToggle").checked;
+  const selected = Array.from(document.querySelectorAll(".nic-cb:checked")).map(cb => cb.value);
+  const socks5Legs = socks5Rows
+    .map(r => ({
+      name: (r.name || "").trim(),
+      via_socks5: (r.via_socks5 || "").trim(),
+      server: (r.server || "").trim(),
+      disabled: !!r.disabled
+    }))
+    .filter(r => r.via_socks5 !== "");
+  return {
+    uri: $("uriInput").value.trim(),
+    server: $("serverInput").value.trim(),
+    token: $("tokenInput").value.trim(),
+    pin_sha256: $("pinInput").value.trim(),
+    auto_legs: autoLegs,
+    legs: autoLegs ? [] : selected,
+    socks5_legs: socks5Legs,
+    pipes_per_leg: parseInt($("pipesSelect").value, 10) || 4,
+    save: forceSave ? true : $("saveCheck").checked
+  };
+}
 
-$("actionBtn").addEventListener("click", async () => {
+async function handleAction(action) {
   showMsg("", true);
-  if (currentState !== "standby") {
+  if (action === "disconnect") {
     try {
       const r = await fetch("/api/disconnect", { method: "POST" });
       const data = await r.json().catch(() => ({}));
@@ -578,44 +853,78 @@ $("actionBtn").addEventListener("click", async () => {
     return;
   }
 
-  const autoLegs = $("autoToggle").checked;
-  const selected = Array.from(document.querySelectorAll(".nic-cb:checked")).map(cb => cb.value);
-  const socks5Legs = socks5Rows
-    .map(r => ({
-      name: (r.name || "").trim(),
-      via_socks5: (r.via_socks5 || "").trim(),
-      server: (r.server || "").trim()
-    }))
-    .filter(r => r.via_socks5 !== "");
-  const payload = {
-    uri: $("uriInput").value.trim(),
-    server: $("serverInput").value.trim(),
-    token: $("tokenInput").value.trim(),
-    pin_sha256: $("pinInput").value.trim(),
-    auto_legs: autoLegs,
-    legs: autoLegs ? [] : selected,
-    socks5_legs: socks5Legs,
-    pipes_per_leg: parseInt($("pipesSelect").value, 10) || 4,
-    save: $("saveCheck").checked
-  };
-  try {
-    const r = await fetch("/api/connect", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      showMsg(data.error || "Connection failed.", false);
-      return;
+  if (action === "save") {
+    const payload = buildConfigPayload(true);
+    try {
+      const r = await fetch("/api/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        showMsg(data.error || "Save failed.", false);
+        return;
+      }
+      hasUnsavedChanges = false;
+      hasSavedConfig = true;
+      syncedInitialConfig = true;
+      if (data.server && !$("serverInput").value) $("serverInput").value = data.server;
+      updateActionButtons();
+      showMsg(data.saved ? "Settings saved to client.json." : "Settings saved in memory.", true);
+      pollStatus();
+    } catch (_) {
+      showMsg("Cannot reach local BondMux client.", false);
     }
-    const suffix = data.save_warning ? " (config not saved: " + data.save_warning + ")" : "";
-    showMsg("Connecting to " + (data.server || "server") + "..." + suffix, !data.save_warning);
-    pollStatus();
-  } catch (_) {
-    showMsg("Cannot reach local BondMux client.", false);
+    return;
   }
+
+  if (action === "connect" || action === "apply") {
+    const payload = buildConfigPayload(false);
+    try {
+      const r = await fetch("/api/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        showMsg(data.error || "Connection failed.", false);
+        return;
+      }
+      hasUnsavedChanges = false;
+      hasSavedConfig = true;
+      syncedInitialConfig = true;
+      if (data.server && !$("serverInput").value) $("serverInput").value = data.server;
+      updateActionButtons();
+      const suffix = data.save_warning ? " (config not saved: " + data.save_warning + ")" : "";
+      const prefix = action === "apply" ? "Applied changes, reconnecting to " : "Connecting to ";
+      showMsg(prefix + (data.server || "server") + "..." + suffix, !data.save_warning);
+      pollStatus();
+    } catch (_) {
+      showMsg("Cannot reach local BondMux client.", false);
+    }
+  }
+}
+
+$("autoToggle").addEventListener("change", () => {
+  renderNics();
+  markDirty();
 });
+$("pipesSelect").addEventListener("change", markDirty);
+["uriInput", "serverInput", "tokenInput", "pinInput"].forEach(id => {
+  $(id).addEventListener("input", markDirty);
+});
+$("refreshNics").addEventListener("click", loadNics);
+$("probeSocksBtn").addEventListener("click", probeSocks5Ports);
+$("addSocksBtn").addEventListener("click", () => {
+  socks5Rows.push({ name: "", via_socks5: "", server: "", disabled: false });
+  renderSocks5Rows();
+  markDirty();
+});
+
+$("actionBtn").addEventListener("click", () => handleAction($("actionBtn").dataset.action || "connect"));
+$("secondaryBtn").addEventListener("click", () => handleAction($("secondaryBtn").dataset.action || "save"));
 
 $("sysProxyToggle").addEventListener("change", async e => {
   const enabled = e.target.checked;

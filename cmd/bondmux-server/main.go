@@ -24,7 +24,7 @@ import (
 	"github.com/covetedx/bondmux/internal/proto"
 )
 
-var Version = "1.1.0"
+var Version = "1.2.0"
 
 const tlsHandshakeTimeout = 10 * time.Second
 

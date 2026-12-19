@@ -196,3 +196,47 @@ func TestSystemProxyConfigPersistence(t *testing.T) {
 		t.Fatalf("expected SystemProxy=true loaded from client.json, got cfg=%+v standby=%v err=%v", cfg, standby, err)
 	}
 }
+
+func TestLegConfigDisabledAndViaSocks5Validation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "client.json")
+
+	// All legs disabled with auto_legs=false must be rejected.
+	allDisabled := &ClientConfig{
+		Server:    "203.0.113.20:10550",
+		Token:     "tok123",
+		PinSHA256: "pin123",
+		AutoLegs:  false,
+		Legs: []LegConfig{
+			{Name: "Xray", ViaSocks5: "127.0.0.1:20802", Disabled: true},
+		},
+	}
+	if err := ValidateClient(allDisabled); err == nil {
+		t.Fatalf("expected error when auto_legs=false and all legs are disabled")
+	}
+
+	// Enabled physical leg + disabled SOCKS5 leg must validate and round-trip cleanly.
+	mixed := &ClientConfig{
+		Server:    "203.0.113.20:10550",
+		Token:     "tok123",
+		PinSHA256: "pin123",
+		AutoLegs:  false,
+		Legs: []LegConfig{
+			{Name: "Wi-Fi", Interface: "Wi-Fi", Pipes: 4},
+			{Name: "Xray-Mobile", ViaSocks5: "127.0.0.1:20802", Server: "127.0.0.1:10550", Pipes: 4, Disabled: true},
+		},
+	}
+	if err := ValidateClient(mixed); err != nil {
+		t.Fatalf("ValidateClient mixed failed: %v", err)
+	}
+	if err := SaveClient(path, mixed); err != nil {
+		t.Fatalf("SaveClient mixed failed: %v", err)
+	}
+	loaded, err := LoadClient(path)
+	if err != nil {
+		t.Fatalf("LoadClient mixed failed: %v", err)
+	}
+	if len(loaded.Legs) != 2 || loaded.Legs[0].Disabled || !loaded.Legs[1].Disabled || loaded.Legs[1].ViaSocks5 != "127.0.0.1:20802" {
+		t.Fatalf("unexpected round-trip legs: %+v", loaded.Legs)
+	}
+}
