@@ -70,7 +70,7 @@ go build -o bondmux-client ./cmd/bondmux-client
 
 ### Web UI (default when run with no arguments)
 
-Run `bondmux-client` without flags (or double-click `bondmux-client.exe`). It opens `http://127.0.0.1:10882/` where you can paste the `bondmux://` URI, toggle auto-detect or individual interfaces, switch Windows System Proxy, and watch live per-interface throughput and RTT.
+Run `bondmux-client` without flags (or double-click `bondmux-client.exe`). It opens `http://127.0.0.1:10882/` where you can paste the `bondmux://` URI, toggle auto-detect or individual interfaces, add optional **External SOCKS5 links** (to combine physical adapters with Xray, Happ, SSH `-D`, or RDPSafe-VPN), switch Windows System Proxy, and watch live per-interface throughput and RTT.
 
 ### CLI
 

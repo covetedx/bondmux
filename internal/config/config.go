@@ -134,6 +134,11 @@ func ApplyClientDefaults(cfg *ClientConfig) {
 		cfg.PipesPerLeg = DefaultPipesPerLeg
 	}
 	for i := range cfg.Legs {
+		cfg.Legs[i].Name = strings.TrimSpace(cfg.Legs[i].Name)
+		cfg.Legs[i].Interface = strings.TrimSpace(cfg.Legs[i].Interface)
+		cfg.Legs[i].LocalIP = strings.TrimSpace(cfg.Legs[i].LocalIP)
+		cfg.Legs[i].ViaSocks5 = strings.TrimSpace(cfg.Legs[i].ViaSocks5)
+		cfg.Legs[i].Server = strings.TrimSpace(cfg.Legs[i].Server)
 		if cfg.Legs[i].Pipes <= 0 {
 			cfg.Legs[i].Pipes = cfg.PipesPerLeg
 		}
@@ -143,6 +148,8 @@ func ApplyClientDefaults(cfg *ClientConfig) {
 				cfg.Legs[i].Name = cfg.Legs[i].Interface
 			case cfg.Legs[i].LocalIP != "":
 				cfg.Legs[i].Name = cfg.Legs[i].LocalIP
+			case cfg.Legs[i].ViaSocks5 != "":
+				cfg.Legs[i].Name = "SOCKS5-" + cfg.Legs[i].ViaSocks5
 			default:
 				cfg.Legs[i].Name = fmt.Sprintf("Leg-%d", i+1)
 			}
@@ -176,6 +183,18 @@ func ValidateClient(cfg *ClientConfig) error {
 		return errors.New("pin_sha256 is required unless insecure_skip_pin is true")
 	}
 	ApplyClientDefaults(cfg)
+	for i, leg := range cfg.Legs {
+		if leg.ViaSocks5 != "" {
+			if h, p, err := net.SplitHostPort(leg.ViaSocks5); err != nil || h == "" || p == "" {
+				return fmt.Errorf("leg %d (%s) invalid via_socks5 host:port %q", i+1, leg.Name, leg.ViaSocks5)
+			}
+		}
+		if leg.Server != "" {
+			if h, p, err := net.SplitHostPort(leg.Server); err != nil || h == "" || p == "" {
+				return fmt.Errorf("leg %d (%s) invalid server host:port %q", i+1, leg.Name, leg.Server)
+			}
+		}
+	}
 	if !cfg.AutoLegs && len(cfg.Legs) == 0 {
 		cfg.AutoLegs = true
 	}

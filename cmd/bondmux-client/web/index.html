@@ -107,6 +107,18 @@
     font-size: 11px; padding: 2px 7px; border-radius: 6px;
     background: #1e293b; color: var(--accent); font-weight: 600;
   }
+  .socks-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  .socks-row {
+    display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px;
+    padding: 8px; border-radius: 9px; background: #0e1624; border: 1px solid var(--border);
+  }
+  .socks-row .socks-srv { grid-column: 1 / 3; }
+  .socks-row input { padding: 7px 9px; font-size: 12px; border-radius: 8px; }
+  .socks-rm {
+    background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35);
+    border-radius: 8px; padding: 0 9px; cursor: pointer; font-weight: 700; font-size: 13px;
+  }
+  .socks-hint { font-size: 11.5px; color: var(--muted); margin: -4px 0 8px; }
   .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; margin-bottom: 14px; }
   .check-inline { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding-bottom: 10px; cursor: pointer; }
   .btn {
@@ -231,6 +243,13 @@
       </div>
       <div id="nicList" class="nic-list"><div class="empty">Scanning...</div></div>
 
+      <div class="nic-head">
+        <span>External SOCKS5 links</span>
+        <button id="addSocksBtn" class="btn-link" type="button">+ Add SOCKS5</button>
+      </div>
+      <div class="socks-hint">Optional: bond a local SOCKS5 proxy (Xray, Happ, SSH -D, RDPSafe-VPN) alongside physical adapters.</div>
+      <div id="socksList" class="socks-list"></div>
+
       <div class="row-2">
         <label class="field" style="margin:0;">
           <span>Pipes per interface</span>
@@ -304,6 +323,7 @@ const txHist = new Array(historyLen).fill(0);
 let currentState = "standby";
 let cachedNics = [];
 let manualSelection = null;
+let socks5Rows = [];
 let syncedInitialConfig = false;
 
 function showMsg(text, ok) {
@@ -359,6 +379,50 @@ function renderNics() {
   });
 }
 
+function renderSocks5Rows() {
+  const wrap = $("socksList");
+  wrap.textContent = "";
+  socks5Rows.forEach((row, idx) => {
+    const box = document.createElement("div");
+    box.className = "socks-row";
+
+    const nameIn = document.createElement("input");
+    nameIn.type = "text";
+    nameIn.placeholder = "Name (e.g. Xray-Mobile)";
+    nameIn.value = row.name || "";
+    nameIn.addEventListener("input", () => { row.name = nameIn.value; });
+
+    const addrIn = document.createElement("input");
+    addrIn.type = "text";
+    addrIn.placeholder = "SOCKS5 (127.0.0.1:20802)";
+    addrIn.value = row.via_socks5 || "";
+    addrIn.addEventListener("input", () => { row.via_socks5 = addrIn.value; });
+
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.className = "socks-rm";
+    rmBtn.title = "Remove SOCKS5 link";
+    rmBtn.textContent = "\u00d7";
+    rmBtn.addEventListener("click", () => {
+      socks5Rows.splice(idx, 1);
+      renderSocks5Rows();
+    });
+
+    const srvIn = document.createElement("input");
+    srvIn.type = "text";
+    srvIn.className = "socks-srv";
+    srvIn.placeholder = "Optional server via tunnel (e.g. 127.0.0.1:10550)";
+    srvIn.value = row.server || "";
+    srvIn.addEventListener("input", () => { row.server = srvIn.value; });
+
+    box.appendChild(nameIn);
+    box.appendChild(addrIn);
+    box.appendChild(rmBtn);
+    box.appendChild(srvIn);
+    wrap.appendChild(box);
+  });
+}
+
 async function loadNics() {
   try {
     const r = await fetch("/api/interfaces");
@@ -394,6 +458,14 @@ function renderStatus(st) {
     if (st.pipes_per_leg) $("pipesSelect").value = String(st.pipes_per_leg);
     if (!st.auto_legs && Array.isArray(st.selected_legs) && st.selected_legs.length > 0) {
       manualSelection = new Set(st.selected_legs);
+    }
+    if (Array.isArray(st.socks5_legs) && st.socks5_legs.length > 0) {
+      socks5Rows = st.socks5_legs.map(l => ({
+        name: l.name || "",
+        via_socks5: l.via_socks5 || "",
+        server: l.server || ""
+      }));
+      renderSocks5Rows();
     }
     renderNics();
   }
@@ -483,6 +555,10 @@ async function pollStatus() {
 
 $("autoToggle").addEventListener("change", renderNics);
 $("refreshNics").addEventListener("click", loadNics);
+$("addSocksBtn").addEventListener("click", () => {
+  socks5Rows.push({ name: "", via_socks5: "", server: "" });
+  renderSocks5Rows();
+});
 
 $("actionBtn").addEventListener("click", async () => {
   showMsg("", true);
@@ -504,6 +580,13 @@ $("actionBtn").addEventListener("click", async () => {
 
   const autoLegs = $("autoToggle").checked;
   const selected = Array.from(document.querySelectorAll(".nic-cb:checked")).map(cb => cb.value);
+  const socks5Legs = socks5Rows
+    .map(r => ({
+      name: (r.name || "").trim(),
+      via_socks5: (r.via_socks5 || "").trim(),
+      server: (r.server || "").trim()
+    }))
+    .filter(r => r.via_socks5 !== "");
   const payload = {
     uri: $("uriInput").value.trim(),
     server: $("serverInput").value.trim(),
@@ -511,6 +594,7 @@ $("actionBtn").addEventListener("click", async () => {
     pin_sha256: $("pinInput").value.trim(),
     auto_legs: autoLegs,
     legs: autoLegs ? [] : selected,
+    socks5_legs: socks5Legs,
     pipes_per_leg: parseInt($("pipesSelect").value, 10) || 4,
     save: $("saveCheck").checked
   };

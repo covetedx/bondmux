@@ -53,7 +53,7 @@ go build -o bondmux-client ./cmd/bondmux-client
 
 ### Web arayüzü
 
-`bondmux-client` dosyasını parametresiz çalıştırın (veya çift tıklayın). Tarayıcıda `http://127.0.0.1:10882/` açılır; sunucudan gelen `bondmux://...` adresini yapıştırıp **Connect** ile bağlanabilirsiniz. Windows'ta üst kısımdaki **System Proxy** anahtarıyla sistem proxy'si açılıp kapatılabilir (program kapanırken eski ayar geri yüklenir).
+`bondmux-client` dosyasını parametresiz çalıştırın (veya çift tıklayın). Tarayıcıda `http://127.0.0.1:10882/` açılır; sunucudan gelen `bondmux://...` adresini yapıştırıp **Connect** ile bağlanabilirsiniz. İsterseniz **External SOCKS5 links** bölümünden harici bir yerel SOCKS5 tünelini (Xray, Happ, SSH `-D`, RDPSafe-VPN vb.) fiziksel ağ kartlarıyla hibrit olarak birleştirebilirsiniz. Windows'ta üst kısımdaki **System Proxy** anahtarıyla sistem proxy'si açılıp kapatılabilir (program kapanırken eski ayar geri yüklenir).
 
 ### Komut satırı
 

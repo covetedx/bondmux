@@ -16,7 +16,7 @@ import (
 	"github.com/covetedx/bondmux/internal/proto"
 )
 
-var Version = "1.0.0"
+var Version = "1.1.0"
 
 type LegStatus struct {
 	LegName     string  `json:"leg_name"`
@@ -35,9 +35,10 @@ type StatusSnapshot struct {
 	Connected            bool        `json:"connected"`
 	UptimeSec            int64       `json:"uptime_sec"`
 	Server               string      `json:"server"`
-	AutoLegs             bool        `json:"auto_legs"`
-	SelectedLegs         []string    `json:"selected_legs"`
-	PipesPerLeg          int         `json:"pipes_per_leg"`
+	AutoLegs             bool               `json:"auto_legs"`
+	SelectedLegs         []string           `json:"selected_legs"`
+	Socks5Legs           []config.LegConfig `json:"socks5_legs"`
+	PipesPerLeg          int                `json:"pipes_per_leg"`
 	Socks5Listen         string      `json:"socks5_listen"`
 	HttpListen           string      `json:"http_listen"`
 	StatsListen          string      `json:"stats_listen"`
@@ -182,6 +183,11 @@ func (m *ClientManager) Connect(cfg *config.ClientConfig) error {
 	m.rateMu.Unlock()
 
 	if autoMode {
+		for _, leg := range staticLegs {
+			if leg.ViaSocks5 != "" {
+				m.startLegLockedOrSpawn(runCtx, sess, &cp, tlsCfg, sid, leg)
+			}
+		}
 		m.syncAutoLegs(runCtx, sess, &cp, tlsCfg, sid)
 		go m.watchAutoLegs(runCtx, sess, &cp, tlsCfg, sid)
 	} else {
@@ -238,6 +244,9 @@ func (m *ClientManager) syncAutoLegs(parent context.Context, sess *mux.Session, 
 	}
 
 	for name, al := range m.legs {
+		if al.cfg.ViaSocks5 != "" {
+			continue
+		}
 		info, ok := seen[name]
 		if !ok || (al.cfg.LocalIP != "" && info.IPv4 != "" && al.cfg.LocalIP != info.IPv4) {
 			log.Printf("Auto-leg removed/changed: %s", name)
@@ -469,8 +478,28 @@ func (m *ClientManager) Status() StatusSnapshot {
 	httpAddr := m.httpListen
 	statsAddr := m.statsListen
 	selected := make([]string, 0, len(m.legs))
-	for name := range m.legs {
-		selected = append(selected, name)
+	socks5Legs := make([]config.LegConfig, 0)
+	if cfg != nil {
+		for _, l := range cfg.Legs {
+			if l.ViaSocks5 != "" {
+				socks5Legs = append(socks5Legs, l)
+			} else if !cfg.AutoLegs {
+				if l.Interface != "" {
+					selected = append(selected, l.Interface)
+				} else if l.LocalIP != "" {
+					selected = append(selected, l.LocalIP)
+				} else if l.Name != "" {
+					selected = append(selected, l.Name)
+				}
+			}
+		}
+	}
+	if len(selected) == 0 {
+		for name, al := range m.legs {
+			if al.cfg.ViaSocks5 == "" {
+				selected = append(selected, name)
+			}
+		}
 	}
 	m.mu.Unlock()
 
@@ -485,6 +514,7 @@ func (m *ClientManager) Status() StatusSnapshot {
 		PipesPerLeg:          config.DefaultPipesPerLeg,
 		AutoLegs:             true,
 		SelectedLegs:         selected,
+		Socks5Legs:           socks5Legs,
 		SystemProxySupported: m.sysProxy.Supported(),
 		SystemProxyEnabled:   m.sysProxy.Enabled(),
 		LastError:            lastErr,

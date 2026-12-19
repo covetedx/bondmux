@@ -15,16 +15,24 @@ import (
 //go:embed web/index.html
 var dashboardHTML []byte
 
+type socks5LegRequest struct {
+	Name      string `json:"name"`
+	ViaSocks5 string `json:"via_socks5"`
+	Server    string `json:"server,omitempty"`
+	Pipes     int    `json:"pipes,omitempty"`
+}
+
 type connectRequest struct {
-	URI             string   `json:"uri"`
-	Server          string   `json:"server"`
-	Token           string   `json:"token"`
-	PinSHA256       string   `json:"pin_sha256"`
-	InsecureSkipPin bool     `json:"insecure_skip_pin"`
-	AutoLegs        *bool    `json:"auto_legs"`
-	Legs            []string `json:"legs"`
-	PipesPerLeg     int      `json:"pipes_per_leg"`
-	Save            bool     `json:"save"`
+	URI             string             `json:"uri"`
+	Server          string             `json:"server"`
+	Token           string             `json:"token"`
+	PinSHA256       string             `json:"pin_sha256"`
+	InsecureSkipPin bool               `json:"insecure_skip_pin"`
+	AutoLegs        *bool              `json:"auto_legs"`
+	Legs            []string           `json:"legs"`
+	Socks5Legs      []socks5LegRequest `json:"socks5_legs"`
+	PipesPerLeg     int                `json:"pipes_per_leg"`
+	Save            bool               `json:"save"`
 }
 
 type sysProxyRequest struct {
@@ -86,6 +94,34 @@ func buildLegsFromSlice(items []string, pipesPerLeg int) []config.LegConfig {
 	return out
 }
 
+func buildSocks5Legs(items []socks5LegRequest, pipesPerLeg int) []config.LegConfig {
+	if pipesPerLeg <= 0 {
+		pipesPerLeg = config.DefaultPipesPerLeg
+	}
+	var out []config.LegConfig
+	for _, item := range items {
+		addr := strings.TrimSpace(item.ViaSocks5)
+		if addr == "" {
+			continue
+		}
+		p := item.Pipes
+		if p <= 0 {
+			p = pipesPerLeg
+		}
+		name := strings.TrimSpace(item.Name)
+		if name == "" {
+			name = "SOCKS5-" + addr
+		}
+		out = append(out, config.LegConfig{
+			Name:      name,
+			ViaSocks5: addr,
+			Server:    strings.TrimSpace(item.Server),
+			Pipes:     p,
+		})
+	}
+	return out
+}
+
 func NewDashboardHandler(mgr *ClientManager, listIfaces func() ([]netif.InterfaceInfo, error)) http.Handler {
 	if listIfaces == nil {
 		listIfaces = netif.List
@@ -135,19 +171,32 @@ func NewDashboardHandler(mgr *ClientManager, listIfaces func() ([]netif.Interfac
 			return
 		}
 
+		st := mgr.Status()
+		prevCfg := mgr.LastConfig()
+
+		extraSocks := buildSocks5Legs(req.Socks5Legs, req.PipesPerLeg)
+		if req.Socks5Legs == nil && strings.TrimSpace(req.URI) == "" && prevCfg != nil {
+			for _, l := range prevCfg.Legs {
+				if l.ViaSocks5 != "" {
+					if req.PipesPerLeg > 0 {
+						l.Pipes = req.PipesPerLeg
+					}
+					extraSocks = append(extraSocks, l)
+				}
+			}
+		}
+
 		autoLegs := true
 		if req.AutoLegs != nil {
 			autoLegs = *req.AutoLegs
-		} else if len(req.Legs) > 0 {
+		} else if len(req.Legs) > 0 || len(extraSocks) > 0 {
 			autoLegs = false
 		}
-		if !autoLegs && len(req.Legs) == 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "select at least one network adapter or enable Auto-Detect"})
+		if !autoLegs && len(req.Legs) == 0 && len(extraSocks) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "select at least one network adapter, add a SOCKS5 link, or enable Auto-Detect"})
 			return
 		}
 
-		st := mgr.Status()
-		prevCfg := mgr.LastConfig()
 		sysProxyPref := st.SystemProxyEnabled
 		if prevCfg != nil && prevCfg.SystemProxy {
 			sysProxyPref = true
@@ -187,9 +236,10 @@ func NewDashboardHandler(mgr *ClientManager, listIfaces func() ([]netif.Interfac
 		}
 
 		if !autoLegs {
-			cfg.Legs = buildLegsFromSlice(req.Legs, cfg.PipesPerLeg)
+			cfg.Legs = append(buildLegsFromSlice(req.Legs, cfg.PipesPerLeg), extraSocks...)
 		} else {
 			cfg.AutoLegs = true
+			cfg.Legs = extraSocks
 		}
 
 		if err := config.ValidateClient(cfg); err != nil {

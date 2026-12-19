@@ -161,8 +161,8 @@ func TestDashboardHTMLNoInnerHTMLXSS(t *testing.T) {
 	if strings.Contains(html, "card.innerHTML") || strings.Contains(html, `legsWrap.innerHTML = currentState`) {
 		t.Fatalf("dashboard HTML must use DOM textContent instead of innerHTML for dynamic fields")
 	}
-	if !strings.Contains(html, "manualSelection") || !strings.Contains(html, "await navigator.clipboard.writeText") {
-		t.Fatalf("dashboard HTML should preserve manual NIC selections on refresh and await clipboard write")
+	if !strings.Contains(html, "manualSelection") || !strings.Contains(html, "await navigator.clipboard.writeText") || !strings.Contains(html, "socks5_legs") {
+		t.Fatalf("dashboard HTML should preserve manual NIC selections, support socks5_legs UI, and await clipboard write")
 	}
 }
 
@@ -283,5 +283,91 @@ func TestDashboardConnectAndDisconnectFlow(t *testing.T) {
 	h.ServeHTTP(discRec, discReq)
 	if discRec.Code != http.StatusOK || mgr.Status().State != "standby" {
 		t.Fatalf("expected standby after disconnect, code=%d state=%s", discRec.Code, mgr.Status().State)
+	}
+}
+
+func TestDashboardHybridSocks5LegsSaveAndReconnect(t *testing.T) {
+	srvAddr, token, pin, stopSrv := startInProcessBondServer(t)
+	defer stopSrv()
+
+	cfgPath := filepath.Join(t.TempDir(), "client.json")
+	mgr := NewClientManager(cfgPath, func() ([]netif.InterfaceInfo, error) {
+		return []netif.InterfaceInfo{
+			{Name: "Wi-Fi", IPv4: "", Kind: "Wi-Fi", Up: true, AutoEligible: true},
+		}, nil
+	})
+	defer mgr.Shutdown()
+	h := NewDashboardHandler(mgr, nil)
+
+	// Invalid via_socks5 address must fail with 400
+	badBody, _ := json.Marshal(map[string]any{
+		"uri":       config.FormatURI(srvAddr, token, pin),
+		"auto_legs": false,
+		"socks5_legs": []map[string]any{
+			{"name": "BadSocks", "via_socks5": "not-a-hostport"},
+		},
+	})
+	badReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/connect", bytes.NewReader(badBody))
+	badReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	badRec := httptest.NewRecorder()
+	h.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid via_socks5, got %d (%s)", badRec.Code, badRec.Body.String())
+	}
+
+	// Valid hybrid connect: physical Wi-Fi + external SOCKS5 tunnel leg with custom server override
+	body, _ := json.Marshal(map[string]any{
+		"uri":           config.FormatURI(srvAddr, token, pin),
+		"auto_legs":     false,
+		"legs":          []string{"Wi-Fi"},
+		"socks5_legs":   []map[string]any{{"name": "Xray-Mobile", "via_socks5": "127.0.0.1:20802", "server": "127.0.0.1:10550"}},
+		"pipes_per_leg": 2,
+		"save":          true,
+	})
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/connect", bytes.NewReader(body))
+	req.Header.Set("Origin", "http://127.0.0.1:10882")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("hybrid connect failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify saved client.json has both physical and SOCKS5 legs
+	loaded, err := config.LoadClient(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadClient: %v", err)
+	}
+	if len(loaded.Legs) != 2 || loaded.Legs[0].Interface != "Wi-Fi" || loaded.Legs[1].ViaSocks5 != "127.0.0.1:20802" || loaded.Legs[1].Server != "127.0.0.1:10550" {
+		t.Fatalf("unexpected saved hybrid legs: %+v", loaded.Legs)
+	}
+
+	// Status snapshot must expose socks5_legs and selected_legs even after disconnect
+	discReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/disconnect", nil)
+	discReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	h.ServeHTTP(httptest.NewRecorder(), discReq)
+
+	st := mgr.Status()
+	if len(st.Socks5Legs) != 1 || st.Socks5Legs[0].Name != "Xray-Mobile" || st.Socks5Legs[0].ViaSocks5 != "127.0.0.1:20802" {
+		t.Fatalf("expected socks5_legs preserved in standby status, got %+v", st.Socks5Legs)
+	}
+	if len(st.SelectedLegs) != 1 || st.SelectedLegs[0] != "Wi-Fi" {
+		t.Fatalf("expected physical selected_legs preserved in standby status, got %+v", st.SelectedLegs)
+	}
+
+	// Auto-detect + SOCKS5 hybrid mode must also be accepted
+	autoHybridBody, _ := json.Marshal(map[string]any{
+		"auto_legs":     true,
+		"socks5_legs":   []map[string]any{{"name": "SSH-Tunnel", "via_socks5": "127.0.0.1:10808"}},
+		"pipes_per_leg": 2,
+	})
+	ahReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10882/api/connect", bytes.NewReader(autoHybridBody))
+	ahReq.Header.Set("Origin", "http://127.0.0.1:10882")
+	ahRec := httptest.NewRecorder()
+	h.ServeHTTP(ahRec, ahReq)
+	if ahRec.Code != http.StatusOK {
+		t.Fatalf("auto+socks5 hybrid connect failed: %d %s", ahRec.Code, ahRec.Body.String())
+	}
+	if got := mgr.Status().Socks5Legs; len(got) != 1 || got[0].Name != "SSH-Tunnel" {
+		t.Fatalf("expected SSH-Tunnel in auto+socks5 status, got %+v", got)
 	}
 }

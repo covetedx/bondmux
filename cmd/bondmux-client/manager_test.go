@@ -87,3 +87,40 @@ func TestAutoHotPlugSupervisor(t *testing.T) {
 		t.Fatalf("expected state=connecting while waiting for absent interface, got %q", mgr.Status().State)
 	}
 }
+
+func TestAutoLegsPreservesStaticSocks5LegsOnHotPlug(t *testing.T) {
+	srvAddr, token, pin, stopSrv := startInProcessBondServer(t)
+	defer stopSrv()
+
+	discovered := []netif.InterfaceInfo{
+		{Name: "Wi-Fi", IPv4: "", Kind: "Wi-Fi", Up: true, AutoEligible: true},
+	}
+	mgr := NewClientManager("", func() ([]netif.InterfaceInfo, error) {
+		return discovered, nil
+	})
+	mgr.hotPlugInterval = 60 * time.Millisecond
+	defer mgr.Shutdown()
+
+	cfg := &config.ClientConfig{
+		Server:      srvAddr,
+		Token:       token,
+		PinSHA256:   pin,
+		AutoLegs:    true,
+		PipesPerLeg: 1,
+		Legs: []config.LegConfig{
+			{Name: "Tunnel-SOCKS5", ViaSocks5: "127.0.0.1:20802", Server: "127.0.0.1:10550", Pipes: 1},
+		},
+	}
+	if err := mgr.Connect(cfg); err != nil {
+		t.Fatalf("Connect auto+socks5: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+
+	mgr.mu.Lock()
+	_, hasSocks := mgr.legs["Tunnel-SOCKS5"]
+	_, hasWifi := mgr.legs["Wi-Fi"]
+	mgr.mu.Unlock()
+	if !hasSocks || !hasWifi {
+		t.Fatalf("expected both auto Wi-Fi and static Tunnel-SOCKS5 legs to remain active after hot-plug ticks (wifi=%v socks=%v)", hasWifi, hasSocks)
+	}
+}
